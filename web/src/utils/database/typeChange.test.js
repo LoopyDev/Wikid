@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import * as Y from 'yjs';
 import { coerceCellValue, keptValueFor, keptValueKey, planTypeChange } from './typeChange';
+import { optionsForTypeChange } from './fieldOptions';
 // The same examples the API's rules are checked against
 import fixture from '../../../../api/test/fixtures/cell-values.json';
 import changes from '../../../../api/test/fixtures/column-changes.json';
@@ -23,6 +24,12 @@ describe('the values a cell of each type keeps', () => {
 });
 
 describe('changing a column type', () => {
+  it("keeps what the new type doesn't use aside, and brings it back (the shared examples)", () => {
+    for (const c of changes.optionsForTypeChanges) {
+      expect(optionsForTypeChange(c.fromType, c.options, c.toType), c.name).toEqual(c.expected);
+    }
+  });
+
   it('matches the server (the shared examples)', () => {
     for (const c of changes.typeChanges) {
       expect(JSON.parse(JSON.stringify(planTypeChange(c.rows, c.field, c.nextType, c.nextOptions ?? {}, { people: changes.people }))), c.name).toEqual(c.expected);

@@ -43,7 +43,8 @@ test.describe('database relations', () => {
   });
 
   test('a "Linked from" column shows the rows of another database that link to each row, and follows changes', async ({ alice: page, workspaceId }) => {
-    const projects = await createPage(page, workspaceId, { title: unique('Projects'), kind: 'DATABASE' });
+    const projectsTitle = unique('Projects');
+    const projects = await createPage(page, workspaceId, { title: projectsTitle, kind: 'DATABASE' });
     const tasksTitle = unique('Tasks');
     const tasks = await createPage(page, workspaceId, { title: tasksTitle, kind: 'DATABASE' });
 
@@ -71,6 +72,8 @@ test.describe('database relations', () => {
     await expect(main(page).getByRole('button', { name: 'Add row' })).toBeVisible();
     await main(page).locator('thead th').last().locator('button').first().click();
     await page.locator('.db-add-column-menu .block-menu__item', { hasText: 'Relation' }).click();
+    // Two databases it could link to: it asks which
+    await page.locator('.db-add-column-menu .block-menu__item', { hasText: projectsTitle }).click();
     await expect(main(page).locator('thead th')).toHaveCount(3);
 
     // On Projects, a "Linked from" column: with two relations pointing here, it asks which to follow
@@ -262,15 +265,16 @@ test.describe('database relations', () => {
     await expect(target().locator('option:checked')).toHaveText(exhibitsTitle);
     await page.keyboard.press('Escape');
 
-    // Escape while typing a new name still puts the name back
+    // A new name typed is kept too
     await main(page).locator('thead th', { hasText: 'Place' }).locator('button').first().click();
     await menu.locator('.db-add-column-input').fill('Somewhere');
     await page.keyboard.press('Escape');
     await expect(menu).toBeHidden();
-    await expect(main(page).locator('thead th', { hasText: 'Place' })).toBeVisible();
+    await expect(main(page).locator('thead th', { hasText: 'Somewhere' })).toBeVisible();
 
     await page.reload();
-    await openPlace();
+    await main(page).locator('thead th', { hasText: 'Somewhere' }).locator('button').first().click();
+    await menu.locator('.block-menu__item', { hasText: 'Relation' }).first().click();
     await expect(target().locator('option:checked')).toHaveText(exhibitsTitle);
   });
 

@@ -4483,8 +4483,17 @@ button {
 
 .db-option-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
+}
+
+/* What saving does to a choice (blanked, or named as another) */
+.db-option-note {
+  flex-basis: 100%;
+  padding-left: 34px;
+  font-size: 0.75rem;
+  color: var(--text-muted);
 }
 
 .db-option-color {
@@ -4621,6 +4630,20 @@ button {
 
 .db-field-menu__current {
   margin-left: auto;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+/* Where a database is, told apart from others of the same name */
+.db-field-menu__place {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+/* A column name another column has */
+.db-field-menu__note {
+  display: block;
+  margin-top: 4px;
   font-size: 0.75rem;
   color: var(--text-muted);
 }
