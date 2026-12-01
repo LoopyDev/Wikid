@@ -996,5 +996,213 @@
       ],
       "expected": null
     }
+  ],
+  "optionsForTypeChanges": [
+    {
+      "name": "select to text: the choices kept aside",
+      "fromType": "SELECT",
+      "options": {
+        "choices": [
+          {
+            "value": "Open",
+            "color": "#22c55e"
+          },
+          {
+            "value": "Closed",
+            "color": "#ef4444"
+          }
+        ]
+      },
+      "toType": "TEXT",
+      "expected": {
+        "earlier": {
+          "choices": [
+            {
+              "value": "Open",
+              "color": "#22c55e"
+            },
+            {
+              "value": "Closed",
+              "color": "#ef4444"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "text back to select: the choices back, colours and order",
+      "fromType": "TEXT",
+      "options": {
+        "earlier": {
+          "choices": [
+            {
+              "value": "Open",
+              "color": "#22c55e"
+            },
+            {
+              "value": "Closed",
+              "color": "#ef4444"
+            }
+          ]
+        }
+      },
+      "toType": "SELECT",
+      "expected": {
+        "choices": [
+          {
+            "value": "Open",
+            "color": "#22c55e"
+          },
+          {
+            "value": "Closed",
+            "color": "#ef4444"
+          }
+        ]
+      }
+    },
+    {
+      "name": "select to multi-select: the same choices, nothing kept aside",
+      "fromType": "SELECT",
+      "options": {
+        "choices": [
+          {
+            "value": "Open",
+            "color": "#22c55e"
+          },
+          {
+            "value": "Closed",
+            "color": "#ef4444"
+          }
+        ]
+      },
+      "toType": "MULTI_SELECT",
+      "expected": {
+        "choices": [
+          {
+            "value": "Open",
+            "color": "#22c55e"
+          },
+          {
+            "value": "Closed",
+            "color": "#ef4444"
+          }
+        ]
+      }
+    },
+    {
+      "name": "text to select, never a select: no choices yet",
+      "fromType": "TEXT",
+      "options": {},
+      "toType": "SELECT",
+      "expected": {
+        "choices": []
+      }
+    },
+    {
+      "name": "person (several) to text: several kept aside",
+      "fromType": "PERSON",
+      "options": {
+        "allowMultiple": true
+      },
+      "toType": "TEXT",
+      "expected": {
+        "earlier": {
+          "allowMultiple": true
+        }
+      }
+    },
+    {
+      "name": "text back to person: several again",
+      "fromType": "TEXT",
+      "options": {
+        "earlier": {
+          "allowMultiple": true
+        }
+      },
+      "toType": "PERSON",
+      "expected": {
+        "allowMultiple": true
+      }
+    },
+    {
+      "name": "person to select, with choices from before: the choices back, several kept aside",
+      "fromType": "PERSON",
+      "options": {
+        "allowMultiple": false,
+        "earlier": {
+          "choices": [
+            {
+              "value": "Open",
+              "color": "#22c55e"
+            },
+            {
+              "value": "Closed",
+              "color": "#ef4444"
+            }
+          ]
+        }
+      },
+      "toType": "SELECT",
+      "expected": {
+        "choices": [
+          {
+            "value": "Open",
+            "color": "#22c55e"
+          },
+          {
+            "value": "Closed",
+            "color": "#ef4444"
+          }
+        ],
+        "earlier": {
+          "allowMultiple": false
+        }
+      }
+    },
+    {
+      "name": "relation to text: the database it links to kept aside",
+      "fromType": "RELATION",
+      "options": {
+        "relation": {
+          "pageId": "22222222-2222-4222-8222-222222222222",
+          "allowMultiple": true
+        }
+      },
+      "toType": "TEXT",
+      "expected": {
+        "earlier": {
+          "relation": {
+            "pageId": "22222222-2222-4222-8222-222222222222",
+            "allowMultiple": true
+          }
+        }
+      }
+    },
+    {
+      "name": "text back to relation: the same database",
+      "fromType": "TEXT",
+      "options": {
+        "earlier": {
+          "relation": {
+            "pageId": "22222222-2222-4222-8222-222222222222",
+            "allowMultiple": true
+          }
+        }
+      },
+      "toType": "RELATION",
+      "expected": {
+        "relation": {
+          "pageId": "22222222-2222-4222-8222-222222222222",
+          "allowMultiple": true
+        }
+      }
+    },
+    {
+      "name": "to a relation that never was one: the database is the caller's to give",
+      "fromType": "NUMBER",
+      "options": {},
+      "toType": "RELATION",
+      "expected": {}
+    }
   ]
 }

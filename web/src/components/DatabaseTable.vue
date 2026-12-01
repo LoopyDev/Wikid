@@ -15,13 +15,13 @@ import PageIcon from './PageIcon.vue';
 import FormBuilder from './FormBuilder.vue';
 import { keptValueKey, notFitText, planTypeChange } from '../utils/database/typeChange';
 import { linkHref } from '../utils/database/links';
-import { settleChoiceCell } from '../utils/database/choiceChange';
+import { settleChoiceCell, settledOptionsDraft } from '../utils/database/choiceChange';
 import { getAssetTagValue, getMultiSelectValues, getRelationEntries, getRowIdValue, normalizeCellValue, normalizeFilterValues, normalizeRelationEntry, renderRowIdCell, shouldClearCell, stringifyValue, valueForField } from '../utils/database/cellValues';
 import { clearYMap, cloneForSeed, ensureCollabRowDataMap, generateId, hydrateRow, readCollabOrder } from '../utils/database/collabRows';
 import { ROW_COLORS, ROW_COLOR_KEY, rowColor, rgbaFromHex, multiSelectDotStyle, multiSelectPillStyle } from '../utils/database/colors';
 import { ADD_COLUMN_ID, ADD_COLUMN_LABEL, ADD_COLUMN_SIZE, ASSET_TAG_COLUMN_SIZE, AUTO_SIZE_BASE, AUTO_SIZE_BUFFER, AUTO_SIZE_CHAR_LIMIT, AUTO_SIZE_CHAR_WIDTH, AUTO_SIZE_FIRST_EXTRA, AUTO_SIZE_MULTI_MEMBERS_PLACEHOLDER, AUTO_SIZE_MULTI_PILL_GAP, AUTO_SIZE_MULTI_PILL_PADDING, AUTO_SIZE_MULTI_PLACEHOLDER, AUTO_SIZE_PAGE_ICON_EXTRA, AUTO_SIZE_RELATION_PLACEHOLDER, AUTO_SIZE_SELECT_EXTRA, AUTO_SIZE_SELECT_PLACEHOLDER, COLUMN_DEFAULT_SIZE, COLUMN_MAX_SIZE, COLUMN_MIN_SIZE, FIRST_COLUMN_MIN_SIZE, ROW_ID_COLUMN_ID, ROW_ID_COLUMN_LABEL, ROW_ID_COLUMN_MIN_SIZE, ROW_ID_COLUMN_SIZE } from '../utils/database/columnLayout';
 import { AUDIT_VIEW_ID, DEFAULT_INITIAL_STATUS, GOVERNANCE_FILTER_ID, auditStatusOptions, getAuditStatusClass, getComplianceRecordId } from '../utils/database/compliance';
-import { fieldTypeIcons, fieldTypes, getFieldSource, getLinkedFromConfig, getRelationConfig, isAssetTagField, isLinkedFromField, isFieldDeleteLocked, isFieldOptionsLocked, isFieldReadOnly, isFieldTypeLocked, isLastEditedField, isMembersField, isPageField, isPeopleField, isPersonField, isCreatedByField, CREATED_BY_OPTIONS, isRelationField, isSelectField, normalizeFieldOptions } from '../utils/database/fieldOptions';
+import { fieldTypeIcons, fieldTypes, getFieldSource, getLinkedFromConfig, getRelationConfig, isAssetTagField, isLinkedFromField, isFieldDeleteLocked, isFieldOptionsLocked, isFieldReadOnly, isFieldTypeLocked, isLastEditedField, isMembersField, isPageField, isPeopleField, isPersonField, isCreatedByField, CREATED_BY_OPTIONS, isRelationField, isSelectField, normalizeFieldOptions, optionsForTypeChange } from '../utils/database/fieldOptions';
 import { DEFAULT_FORM_ICON, buildFormField, conditionValues, normalizeFormIcon } from '../utils/database/forms';
 import { LIST_OPERATORS, OPERATOR_LABELS, choicePlaces, compareChoices, operatorNeedsValue, operatorsForFieldType, sortByType, valueForOperator } from '../utils/database/views';
 import { colorFromId } from '../utils/presenceColor';
@@ -119,6 +119,8 @@ const fieldMenu = ref({ open: false, fieldId: null, x: 0, y: 0 });
 const addFieldMenu = ref({ open: false, x: 0, y: 0 });
 // Adding a "Linked from" column when more than one relation points here: those to choose from
 const addFieldLinkedFromChoices = ref(null);
+// Choosing the database a new relation column links to
+const addFieldRelationChoosing = ref(false);
 const multiSelectMenu = ref({ open: false, fieldId: null, rowId: null, x: 0, y: 0 });
 const rowMenu = ref({ open: false, rowId: null, x: 0, y: 0 });
 const columnsMenu = ref({ open: false, x: 0, y: 0 });
@@ -177,6 +179,34 @@ const relationTargetPages = computed(() => {
       !page.isHidden &&
       (!isCompliance || page.databaseComplianceMode === true)
   );
+});
+// Where each database a relation could link to is, for those whose names others share: the pages it's
+// in, or "Top level" (two "Tasks" databases, say, told apart)
+const relationTargetPlaces = computed(() => {
+  const places = new Map();
+  const titleKey = (page) => String(page.title || 'Untitled database').trim().toLowerCase();
+  const counts = new Map();
+  relationTargetPages.value.forEach((page) => counts.set(titleKey(page), (counts.get(titleKey(page)) || 0) + 1));
+  relationTargetPages.value.forEach((page) => {
+    if ((counts.get(titleKey(page)) || 0) < 2) return;
+    const trail = [];
+    let parent = page.parentId ? pageMap.value.get(page.parentId) : null;
+    while (parent && trail.length < 4) {
+      trail.unshift(parent.title || 'Untitled');
+      parent = parent.parentId ? pageMap.value.get(parent.parentId) : null;
+    }
+    places.set(page.id, trail.length ? `in ${trail.join(' › ')}` : 'Top level');
+  });
+  // Same name in the same place too: numbered, in the order they're listed
+  const seen = new Map();
+  places.forEach((place, id) => {
+    const key = `${titleKey(pageMap.value.get(id) || {})}\n${place}`;
+    seen.set(key, [...(seen.get(key) || []), id]);
+  });
+  seen.forEach((ids) => {
+    if (ids.length > 1) ids.forEach((id, index) => places.set(id, `${places.get(id)} · ${index + 1}`));
+  });
+  return places;
 });
 const fieldById = computed(() => new Map(fields.value.map((field) => [field.id, field])));
 const membersWorkspaceId = computed(() => databasePage.value?.workspaceId || workspace.activeWorkspaceId || null);
@@ -1309,7 +1339,13 @@ const formMenuStyle = computed(() => ({
 
 const toolbarTeleportTarget = computed(() => props.toolbarTeleportTo || null);
 
-const addFieldPlaceholder = computed(() => `Column ${fields.value.length + 1}`);
+// The name a new column gets if none is typed: the next "Column N" no column has
+const addFieldPlaceholder = computed(() => {
+  const taken = new Set(fields.value.map((field) => String(field.name || '').trim().toLowerCase()));
+  let n = fields.value.length + 1;
+  while (taken.has(`column ${n}`)) n += 1;
+  return `Column ${n}`;
+});
 
 const optionDependencyWarnings = computed(() => {
   const field = activeField.value;
@@ -1416,12 +1452,16 @@ watch(
 
 const setOptionsDraftForField = (field) => {
   if (isFieldOptionsLocked(field) || isFieldReadOnly(field)) return;
-  // was: the choice's name when the panel opened, so a rename can follow into the cells
-  optionsDraft.value = normalizeFieldOptions(field).choices.map((choice) => ({
-    value: choice.value,
-    color: choice.color || null,
-    was: choice.value,
-  }));
+  // was: the choice's name when the panel opened, so a rename can follow into the cells. A name
+  // stored twice is one choice (cells hold the name): shown once, or renaming one moved the other's
+  const seen = new Set();
+  optionsDraft.value = normalizeFieldOptions(field).choices
+    .filter((choice) => !seen.has(choice.value) && seen.add(choice.value))
+    .map((choice) => ({
+      value: choice.value,
+      color: choice.color || null,
+      was: choice.value,
+    }));
   optionsDraftFieldId.value = field.id;
 };
 
@@ -1703,6 +1743,7 @@ const closeFieldMenu = () => {
 const closeAddFieldMenu = () => {
   addFieldMenu.value = { open: false, x: 0, y: 0 };
   addFieldLinkedFromChoices.value = null;
+  addFieldRelationChoosing.value = false;
   addFieldName.value = '';
 };
 
@@ -2003,7 +2044,7 @@ const handleFieldMenuKeydown = (event) => {
     && !sortMenu.value.open
   ) return;
   if (event.key === 'Escape') {
-    // Keeps the column's changes, as clicking away does (Escape in the name box puts the name back first)
+    // Keeps the column's changes, as clicking away does
     if (fieldMenu.value.open) {
       commitFieldName();
       commitFieldOptions();
@@ -2629,9 +2670,16 @@ const commitFieldName = async () => {
   const field = activeField.value;
   if (!field) return;
   if (isFieldReadOnly(field)) return;
-  const trimmed = fieldNameDraft.value.trim();
-  const name = trimmed || activeFieldPlaceholder.value;
+  // Blank keeps the name it had; one another column has isn't taken (which column a filter, form or
+  // export means would be anyone's guess)
+  const name = fieldNameDraft.value.trim();
   if (!name || name === field.name) {
+    fieldNameDraft.value = field.name || '';
+    return;
+  }
+  const clash = columnNamed(name, field.id);
+  if (clash) {
+    error.value = `Another column is called "${clash.name}": "${field.name}" keeps its name`;
     fieldNameDraft.value = field.name || '';
     return;
   }
@@ -2639,16 +2687,31 @@ const commitFieldName = async () => {
   fieldNameDraft.value = name;
 };
 
+// The column (other than exceptId) with this name, whatever its case
+const columnNamed = (name, exceptId = null) => {
+  const key = String(name || '').trim().toLowerCase();
+  return key ? fields.value.find((field) => field.id !== exceptId && String(field.name || '').trim().toLowerCase() === key) || null : null;
+};
+// A name for a column no other has: the name, or "name 2" and so on
+const freeColumnName = (base) => {
+  let name = base;
+  for (let n = 2; columnNamed(name); n += 1) name = `${base} ${n}`;
+  return name;
+};
+const fieldNameClash = computed(() => (activeField.value ? columnNamed(fieldNameDraft.value, activeField.value.id) : null));
+const addFieldNameClash = computed(() => columnNamed(addFieldName.value));
+
 const handleFieldNameKeydown = (event) => {
   if (event.key === 'Enter') {
     event.preventDefault();
     commitFieldName();
     event.currentTarget?.blur?.();
   }
-  if (event.key === 'Escape') {
-    fieldNameDraft.value = activeField.value?.name || '';
-  }
+  // (Escape closes the menu keeping the name, as everything else in it is kept)
 };
+
+// What saving does to each choice, said beside it as it's typed
+const optionDraftNotes = computed(() => settledOptionsDraft(optionsDraft.value).notes);
 
 const commitFieldOptions = async () => {
   if (isReadonly.value) return;
@@ -2656,24 +2719,12 @@ const commitFieldOptions = async () => {
   if (!field || !isSelectField(field)) return;
   if (isFieldOptionsLocked(field) || isFieldReadOnly(field)) return;
   if (optionsDraftFieldId.value !== field.id) return;
-  const cleaned = optionsDraft.value
-    .map((choice) => {
-      const value = String(choice?.value ?? '').trim();
-      if (!value) return null;
-      const color = typeof choice?.color === 'string' && choice.color.trim() ? choice.color.trim() : null;
-      return { value, color };
-    })
-    .filter(Boolean);
+  const { choices: cleaned, renames } = settledOptionsDraft(optionsDraft.value);
   const current = normalizeFieldOptions(field).choices.map((choice) => ({
     value: choice.value,
     color: choice.color || null,
   }));
-  if (JSON.stringify(cleaned) === JSON.stringify(current)) return;
-  const renames = new Map(
-    optionsDraft.value
-      .map((choice) => [choice?.was, String(choice?.value ?? '').trim()])
-      .filter(([was, value]) => was && value && was !== value)
-  );
+  if (JSON.stringify(cleaned) === JSON.stringify(current) && !renames.size) return;
   const nextOptions = { ...normalizeFieldOptions(field), choices: cleaned };
   const saved = await updateField(field, { options: nextOptions }, { renames });
   // Only this field's draft, if it's still open, and only once saved (or the renames are kept to retry)
@@ -2719,7 +2770,51 @@ const commitRelationOptions = async () => {
   ) {
     return;
   }
-  await updateField(field, { options: nextOptions });
+  // The links already made follow: to another database they no longer mean anything, and a
+  // relation of one link keeps each row's first. Asked first, with how many rows it changes.
+  const retargeted = !!current?.pageId && current.pageId !== targetId;
+  const narrowed = !retargeted && current?.allowMultiple === true && !allowMultiple;
+  const linksIn = (data) => getRelationEntries({ data }, field);
+  let convertCells = null;
+  // (Not in a compliance database: each record changed would need a reason)
+  if ((retargeted || narrowed) && !isComplianceDatabase.value) {
+    const affected = rows.value.filter((row) => (retargeted ? linksIn(row.data).length > 0 : linksIn(row.data).length > 1)).length;
+    if (affected) {
+      const rowsText = affected === 1 ? '1 row' : `${affected} rows`;
+      const oldTitle = pageMap.value.get(current.pageId)?.title || 'the other database';
+      const confirmed = window.confirm(
+        retargeted
+          ? `${rowsText} link${affected === 1 ? 's' : ''} to rows in ${oldTitle}. Changing the database removes those links.`
+          : `${rowsText} link${affected === 1 ? 's' : ''} to more than one row. With one link each, they keep only the first.`
+      );
+      if (!confirmed) {
+        setRelationDraftForField(field);
+        return;
+      }
+    }
+    convertCells = (docRows) => ({
+      options: nextOptions,
+      cells: docRows.flatMap((row) => {
+        const links = linksIn(row.data);
+        if (retargeted ? !links.length : links.length < 2 && !Array.isArray(row.data?.[field.id])) return [];
+        const kept = row.data?.[keptValueKey(field.id)];
+        return [{ rowId: row.id, value: retargeted || !links.length ? undefined : links[0], kept }];
+      }),
+    });
+  }
+  const saved = await updateField(field, { options: nextOptions }, { convertCells });
+  // Without the live document the cells are changed here, as a select's are (settleChoiceCells)
+  if (saved && convertCells && !isCollabEnabled.value) {
+    convertCells(rows.value.map((row) => ({ id: row.id, data: row.data || {} }))).cells.forEach(({ rowId, value }) => {
+      const row = rows.value.find((entry) => entry.id === rowId);
+      if (!row) return;
+      const nextData = { ...(row.data || {}) };
+      if (value === undefined) delete nextData[field.id];
+      else nextData[field.id] = value;
+      row.data = nextData;
+      scheduleRowUpdate(row, nextData);
+    });
+  }
   relationDraftPageId.value = targetId;
   setRelationDraftForField(field);
   void loadRelationOptions(targetId);
@@ -2876,33 +2971,50 @@ const toggleMultiSelectOption = (value) => {
 const setFieldType = async (field, type) => {
   if (!field || !type) return;
   if (isFieldReadOnly(field) || isFieldTypeLocked(field)) return;
-  let options = {};
-  if (type === 'SELECT' || type === 'MULTI_SELECT') {
-    const current = normalizeFieldOptions(field);
-    options = { ...current, choices: current.choices };
+  if (type === field.type) {
+    closeFieldMenu();
+    return;
   }
+  // Choices (their colours and order) and a person column's "several" come back if the type changes back
+  let options = optionsForTypeChange(field.type, field.options, type);
+  // Which database it links to is shown straight after, to change (the first is only a start)
+  let chooseTarget = false;
   if (type === 'RELATION') {
     const candidates = relationTargetPages.value;
     if (!candidates.length) {
       window.alert('Create another database to relate first.');
       return;
     }
-    const targetId = candidates[0]?.id;
+    // A relation before: the database it linked to (its links were kept beside the cells), if it's still here
+    const before = options.relation?.pageId && candidates.some((page) => page.id === options.relation.pageId) ? options.relation : null;
+    const targetId = before?.pageId || candidates[0]?.id;
     if (!targetId) {
       window.alert('No relation target available.');
       return;
     }
-    options = { relation: { pageId: targetId, allowMultiple: false } };
+    options = { ...options, relation: before || { pageId: targetId, allowMultiple: false } };
+    chooseTarget = !before && candidates.length > 1;
     void loadRelationOptions(targetId);
   }
   if (type === 'LINKED_FROM') {
     const linked = await linkedFromOptionsForNewField();
     if (!linked) return;
-    options = { linkedFrom: linked.linkedFrom };
+    options = { ...options, linkedFrom: linked.linkedFrom };
   }
-  if (!isCollabEnabled.value || type === field.type) {
-    await updateField(field, { type, options });
-    closeFieldMenu();
+  const afterTypeChange = () => {
+    if (!chooseTarget) {
+      closeFieldMenu();
+      return;
+    }
+    relationDraftFieldId.value = field.id;
+    relationDraftPageId.value = options.relation.pageId;
+    relationDraftAllowMultiple.value = false;
+    relationDraftHistoryEnabled.value = false;
+    relationDraftHistoryPageId.value = '';
+    openPanel('relation');
+  };
+  if (!isCollabEnabled.value) {
+    if (await updateField(field, { type, options })) afterTypeChange();
     return;
   }
   // Convert the cells that fit the new type; keep the rest beside them, so changing back brings them back.
@@ -2920,8 +3032,7 @@ const setFieldType = async (field, type) => {
     );
     if (!confirmed) return;
   }
-  await updateField(field, { type, options }, { convertCells: (docRows) => planTypeChange(docRows, field, type, options, { people }) });
-  closeFieldMenu();
+  if (await updateField(field, { type, options }, { convertCells: (docRows) => planTypeChange(docRows, field, type, options, { people }) })) afterTypeChange();
 };
 
 // A person column holding one person or several; one keeps the first of each cell's people
@@ -3178,11 +3289,16 @@ watch(
 );
 
 // createdBy: a "Created by" column (a person column showing who added each row)
-const createFieldWithType = async (type, { linkedFrom: chosenLinkedFrom = null, createdBy = false } = {}) => {
+const createFieldWithType = async (type, { linkedFrom: chosenLinkedFrom = null, createdBy = false, relationTarget = null } = {}) => {
   if (isReadonly.value) return;
   if (!type) return;
   const trimmed = addFieldName.value.trim();
-  let name = trimmed || (createdBy ? 'Created by' : addFieldPlaceholder.value);
+  // A name another column has isn't taken (the menu says so beside it)
+  if (trimmed && addFieldNameClash.value) {
+    addFieldNameRef.value?.focus?.();
+    return;
+  }
+  let name = trimmed || (createdBy ? freeColumnName('Created by') : addFieldPlaceholder.value);
   let options = createdBy ? { ...CREATED_BY_OPTIONS } : {};
   if (type === 'SELECT' || type === 'MULTI_SELECT') {
     options = { choices: [] };
@@ -3193,7 +3309,12 @@ const createFieldWithType = async (type, { linkedFrom: chosenLinkedFrom = null, 
       window.alert('Create another database to relate first.');
       return;
     }
-    const targetId = candidates[0]?.id;
+    // More than one database it could link to: say which, in the menu
+    if (!relationTarget && candidates.length > 1) {
+      addFieldRelationChoosing.value = true;
+      return;
+    }
+    const targetId = relationTarget || candidates[0]?.id;
     if (!targetId) {
       window.alert('No relation target available.');
       return;
@@ -3218,7 +3339,7 @@ const createFieldWithType = async (type, { linkedFrom: chosenLinkedFrom = null, 
     }
     options = { linkedFrom: { pageId: relation.databasePageId, fieldId: relation.fieldId } };
     // Named after the database it shows, unless given a name
-    if (!trimmed) name = relation.databaseTitle || name;
+    if (!trimmed && relation.databaseTitle) name = freeColumnName(relation.databaseTitle);
   }
   if (isCollabEnabled.value) {
     whenCollabSynced(() => {
@@ -3304,7 +3425,7 @@ const updateField = async (field, changes, { convertCells = null, renames = new 
       if (!fieldMap) return;
       const doc = ensureCollabDoc();
       const rowsMap = collabRowsMap.value || doc.getMap('rows');
-      const conversion = convertCells && 'type' in nextChanges ? convertCells(buildPlainRows(rowsMap)) : null;
+      const conversion = convertCells && ('type' in nextChanges || 'options' in nextChanges) ? convertCells(buildPlainRows(rowsMap)) : null;
       if (conversion && 'options' in nextChanges) {
         nextOptions = conversion.options;
       }
@@ -4595,8 +4716,28 @@ onBeforeUnmount(() => {
               type="text"
               :placeholder="addFieldPlaceholder"
             />
+            <span v-if="addFieldNameClash" class="db-field-menu__note">Another column is called "{{ addFieldNameClash.name }}"</span>
           </div>
-          <div v-if="addFieldLinkedFromChoices" class="block-menu__panel-scroll">
+          <div v-if="addFieldRelationChoosing" class="block-menu__panel-scroll">
+            <div class="block-menu__panel-header">
+              <button class="block-menu__back" type="button" @click.stop="addFieldRelationChoosing = false">‹ Back</button>
+              <span class="block-menu__panel-title">Links to</span>
+            </div>
+            <button
+              v-for="page in relationTargetPages"
+              :key="page.id"
+              class="block-menu__item"
+              type="button"
+              @click="createFieldWithType('RELATION', { relationTarget: page.id })"
+            >
+              <span class="block-menu__icon">{{ fieldTypeIcons.RELATION }}</span>
+              <span class="block-menu__text">
+                <span class="block-menu__title">{{ page.title || 'Untitled database' }}</span>
+                <span v-if="relationTargetPlaces.get(page.id)" class="db-field-menu__place">{{ relationTargetPlaces.get(page.id) }}</span>
+              </span>
+            </button>
+          </div>
+          <div v-else-if="addFieldLinkedFromChoices" class="block-menu__panel-scroll">
             <div class="block-menu__panel-header">
               <button class="block-menu__back" type="button" @click.stop="addFieldLinkedFromChoices = null">‹ Back</button>
               <span class="block-menu__panel-title">Linked from</span>
@@ -4657,11 +4798,12 @@ onBeforeUnmount(() => {
                   v-model="fieldNameDraft"
                   class="db-add-column-input"
                   type="text"
-                  :placeholder="activeFieldPlaceholder"
+                  :placeholder="activeField.name || activeFieldPlaceholder"
                   :readonly="isFieldReadOnly(activeField)"
                   @blur="commitFieldName"
                   @keydown="handleFieldNameKeydown"
                 />
+                <span v-if="fieldNameClash" class="db-field-menu__note">Another column is called "{{ fieldNameClash.name }}"</span>
               </div>
               <button
                 v-if="!isFieldReadOnly(activeField) && !isFieldTypeLocked(activeField)"
@@ -4827,6 +4969,7 @@ onBeforeUnmount(() => {
                       @input="updateOptionValue(index, $event.target.value)"
                     />
                     <button class="db-option-remove" type="button" @click="removeOption(index)">×</button>
+                    <span v-if="optionDraftNotes[index]" class="db-option-note">{{ optionDraftNotes[index] }}</span>
                   </div>
                 </div>
                 <button class="block-menu__item" type="button" @click="addOption">
@@ -4861,7 +5004,7 @@ onBeforeUnmount(() => {
                   <select v-model="relationDraftPageId" class="db-form-field-select db-relation-settings__select">
                     <option value="">Select database...</option>
                     <option v-for="page in relationTargetPages" :key="page.id" :value="page.id">
-                      {{ page.title || 'Untitled database' }}
+                      {{ page.title || 'Untitled database' }}{{ relationTargetPlaces.get(page.id) ? ` (${relationTargetPlaces.get(page.id)})` : '' }}
                     </option>
                   </select>
                   <span v-if="!relationTargetPages.length" class="db-relation-settings__hint">No databases available.</span>

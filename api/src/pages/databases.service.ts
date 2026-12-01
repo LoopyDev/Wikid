@@ -16,7 +16,7 @@ import { CollabMaterializerService } from '../collab/collab-materializer.service
 import { databaseRecordsUpdate } from '../collab/collab-database.util';
 import * as Y from 'yjs';
 import { KEPT_VALUE_PREFIX, keptValueKey, normalizeKeptValue } from '../utils/cell-values.util';
-import { planChoiceChange, planTypeChange, type CellChange } from '../utils/column-change.util';
+import { optionsForTypeChange, planChoiceChange, planTypeChange, type CellChange } from '../utils/column-change.util';
 import { POSITION_INCREMENT, COMPLIANCE_RECORD_KEY, DEFAULT_COMPLIANCE_WORKFLOW, ROW_COLOR_KEY, normalizePageTitle, normalizeRowColor, getFieldSource } from './pages.shared';
 
 // Databases: reading a database, its fields and rows, row pages, relations between
@@ -824,13 +824,37 @@ export class DatabasesService {
     throw new ConflictException('The table changed while this was being done; try again');
   }
 
+  // A column's name, if no other column in the database has it (whatever the case): which column a
+  // filter, form or export meant would be anyone's guess
+  private async freeColumnName(databaseId: string, name: string, exceptFieldId?: string) {
+    const others = await this.prisma.databaseField.findMany({
+      where: { databaseId, ...(exceptFieldId ? { id: { not: exceptFieldId } } : {}) },
+      select: { name: true },
+    });
+    if (others.some((other) => other.name.trim().toLowerCase() === name.toLowerCase())) {
+      throw new BadRequestException(`Another column is already called "${name}"`);
+    }
+    return name;
+  }
+
+  // "Field", or "Field 2" and so on if a column has that
+  private async nextColumnName(databaseId: string, base: string) {
+    const taken = new Set(
+      (await this.prisma.databaseField.findMany({ where: { databaseId }, select: { name: true } })).map((field) => field.name.trim().toLowerCase())
+    );
+    let name = base;
+    for (let n = 2; taken.has(name.toLowerCase()); n += 1) name = `${base} ${n}`;
+    return name;
+  }
+
   async createDatabaseField(
     pageId: string,
     payload: { name?: string; type?: DatabaseFieldType; options?: Prisma.InputJsonValue; position?: Prisma.Decimal },
     user?: { userId?: string; userName?: string }
   ) {
     const database = await this.getDatabaseForPage(pageId, user, { requireWrite: true });
-    const name = typeof payload.name === 'string' && payload.name.trim() ? payload.name.trim() : 'Field';
+    const given = typeof payload.name === 'string' && payload.name.trim() ? payload.name.trim() : '';
+    const name = given ? await this.freeColumnName(database.id, given) : await this.nextColumnName(database.id, 'Field');
     const type: DatabaseFieldType =
       payload.type && Object.values(DatabaseFieldType).includes(payload.type) ? payload.type : DatabaseFieldType.TEXT;
     const position = payload.position ?? (await this.nextDatabaseFieldPosition(database.id));
@@ -875,7 +899,9 @@ export class DatabasesService {
       throw new BadRequestException(`"${field.name}" is kept by Wikid (each row's title, say); its type can't be changed`);
     }
     const updateData: Prisma.DatabaseFieldUpdateInput = {};
-    if (typeof data.name === 'string') updateData.name = data.name.trim();
+    if (typeof data.name === 'string' && data.name.trim() && data.name.trim() !== field.name) {
+      updateData.name = await this.freeColumnName(field.databaseId, data.name.trim(), id);
+    }
     const nextType =
       data.type && Object.values(DatabaseFieldType).includes(data.type) ? data.type : field.type || DatabaseFieldType.TEXT;
     if (data.type && Object.values(DatabaseFieldType).includes(data.type)) {
@@ -892,7 +918,7 @@ export class DatabasesService {
         nextOptions
       );
       if (data.options !== undefined || field.type !== DatabaseFieldType.RELATION) {
-        const fieldName = typeof data.name === 'string' ? data.name.trim() : field.name || 'Relation';
+        const fieldName = (updateData.name as string | undefined) || field.name || 'Relation';
         const ensuredOptions = await this.ensureRelationHistoryOptions(database, fieldName, sanitizedOptions, user);
         updateData.options = ensuredOptions;
       }
@@ -958,10 +984,12 @@ export class DatabasesService {
       }
     }
     // A select's choices (their colours too) stay unless others are given: from select to
-    // multi-select and back, or when other options change
+    // multi-select and back, or when other options change. Changed to a type that doesn't use them,
+    // they're kept aside (as a person column's "several" is), and come back when it changes back.
     const isSelect = (value: string) => value === DatabaseFieldType.SELECT || value === DatabaseFieldType.MULTI_SELECT;
     const keptChoices = isSelect(type) && isSelect(field.type) && Array.isArray(fieldOptions.choices) ? { choices: fieldOptions.choices } : {};
-    let options: Record<string, any> = (payload.options as Record<string, any> | undefined) ?? (typeChanged ? keptChoices : fieldOptions);
+    let options: Record<string, any> =
+      (payload.options as Record<string, any> | undefined) ?? (typeChanged ? optionsForTypeChange(field.type, fieldOptions, type) : fieldOptions);
     if (!Array.isArray((payload.options as Record<string, any> | undefined)?.choices) && keptChoices.choices) {
       // Renamed choices, with nothing else given: the choices there, renamed
       const renamed = renames.size ? keptChoices.choices.map((choice: any) => {
@@ -971,7 +999,10 @@ export class DatabasesService {
       }) : keptChoices.choices;
       options = { ...options, choices: renamed };
     }
-    const name = typeof payload.name === 'string' && payload.name.trim() ? payload.name.trim() : field.name;
+    const name =
+      typeof payload.name === 'string' && payload.name.trim() && payload.name.trim() !== field.name
+        ? await this.freeColumnName(database.id, payload.name.trim(), field.id)
+        : field.name;
 
     let people: Array<{ id: string; name: string }> = [];
     if (typeChanged) {

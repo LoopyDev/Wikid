@@ -36,6 +36,36 @@ const optionsOf = (field: Field): Record<string, any> =>
 const isPeopleField = (field: Field) => field?.type === 'PERSON' || optionsOf(field).source === 'members';
 
 /** The rules for what a cell of a column keeps. */
+// A column's options after its type changes: what the new type uses (from before, if it had it),
+// and what the old type had that the new one doesn't use kept aside (options.earlier), so changing
+// back brings back a select's choices (their colours and order), a person column's "several" and
+// the database a relation links to (whose links were kept beside the cells). The web app's copy is
+// optionsForTypeChange in web/src/utils/database/fieldOptions.js.
+const isSelectType = (type: string) => type === 'SELECT' || type === 'MULTI_SELECT';
+export const optionsForTypeChange = (fromType: string, options: unknown, toType: string): Record<string, any> => {
+  const current = options && typeof options === 'object' && !Array.isArray(options) ? (options as Record<string, any>) : {};
+  const earlier: Record<string, any> =
+    current.earlier && typeof current.earlier === 'object' && !Array.isArray(current.earlier) ? { ...current.earlier } : {};
+  if (isSelectType(fromType) && Array.isArray(current.choices)) earlier.choices = current.choices;
+  if (fromType === 'PERSON' && typeof current.allowMultiple === 'boolean') earlier.allowMultiple = current.allowMultiple;
+  if (fromType === 'RELATION' && current.relation && typeof current.relation === 'object') earlier.relation = current.relation;
+  const next: Record<string, any> = {};
+  if (isSelectType(toType)) {
+    next.choices = Array.isArray(earlier.choices) ? earlier.choices : [];
+    delete earlier.choices;
+  }
+  if (toType === 'PERSON') {
+    if (typeof earlier.allowMultiple === 'boolean') next.allowMultiple = earlier.allowMultiple;
+    delete earlier.allowMultiple;
+  }
+  if (toType === 'RELATION') {
+    if (earlier.relation) next.relation = earlier.relation;
+    delete earlier.relation;
+  }
+  if (Object.keys(earlier).length) next.earlier = earlier;
+  return next;
+};
+
 export const cellRulesFor = (field: Field): CellValueRules => {
   const options = optionsOf(field);
   const choices = Array.isArray(options.choices) ? options.choices.map(normalizeChoice).filter(Boolean) as Choice[] : null;

@@ -50,6 +50,35 @@ export const normalizeFieldOptions = (field) => {
   return { ...options, choices };
 };
 
+// A column's options after its type changes: what the new type uses (from before, if it had it),
+// and what the old type had that the new one doesn't use kept aside (options.earlier), so changing
+// back brings back a select's choices (their colours and order), a person column's "several" and
+// the database a relation links to (whose links were kept beside the cells). Kept the same as the
+// server's (api/src/utils/column-change.util.ts).
+const isSelectType = (type) => type === 'SELECT' || type === 'MULTI_SELECT';
+export const optionsForTypeChange = (fromType, options, toType) => {
+  const current = options && typeof options === 'object' && !Array.isArray(options) ? options : {};
+  const earlier = current.earlier && typeof current.earlier === 'object' && !Array.isArray(current.earlier) ? { ...current.earlier } : {};
+  if (isSelectType(fromType) && Array.isArray(current.choices)) earlier.choices = current.choices;
+  if (fromType === 'PERSON' && typeof current.allowMultiple === 'boolean') earlier.allowMultiple = current.allowMultiple;
+  if (fromType === 'RELATION' && current.relation && typeof current.relation === 'object') earlier.relation = current.relation;
+  const next = {};
+  if (isSelectType(toType)) {
+    next.choices = Array.isArray(earlier.choices) ? earlier.choices : [];
+    delete earlier.choices;
+  }
+  if (toType === 'PERSON') {
+    if (typeof earlier.allowMultiple === 'boolean') next.allowMultiple = earlier.allowMultiple;
+    delete earlier.allowMultiple;
+  }
+  if (toType === 'RELATION') {
+    if (earlier.relation) next.relation = earlier.relation;
+    delete earlier.relation;
+  }
+  if (Object.keys(earlier).length) next.earlier = earlier;
+  return next;
+};
+
 export const getFieldSource = (field) => normalizeFieldOptions(field).source || null;
 
 export const isMembersField = (field) => getFieldSource(field) === 'members';

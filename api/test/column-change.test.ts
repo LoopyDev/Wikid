@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { planTypeChange, settleChoiceCell } from '../src/utils/column-change.util';
+import { optionsForTypeChange, planTypeChange, settleChoiceCell } from '../src/utils/column-change.util';
 // The web app's rules are checked against the same examples
 import fixture from './fixtures/column-changes.json';
 
@@ -9,6 +9,12 @@ describe("what cells become when a column's type or choices change", () => {
   it('match the shared examples, for a type change', () => {
     for (const c of fixture.typeChanges as any[]) {
       expect(plain(planTypeChange(c.rows, c.field, c.nextType, c.nextOptions ?? {}, { people: fixture.people })), c.name).toEqual(c.expected);
+    }
+  });
+
+  it("keep what a type doesn't use aside, and bring it back (the shared examples)", () => {
+    for (const c of fixture.optionsForTypeChanges as any[]) {
+      expect(optionsForTypeChange(c.fromType, c.options, c.toType), c.name).toEqual(c.expected);
     }
   });
 
