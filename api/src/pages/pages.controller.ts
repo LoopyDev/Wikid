@@ -454,7 +454,9 @@ export class PagesController {
     @CurrentUserId() userId?: string,
     @CurrentUserName() userName?: string,
   ) {
-    return this.databaseViews.createDatabaseView(pageId, body, { userId, userName });
+    const data: any = pickDefined(body, ['name', 'type', 'icon', 'config', 'position']);
+    if (typeof body.isDefault === 'boolean') data.isDefault = body.isDefault;
+    return this.databaseViews.createDatabaseView(pageId, data, { userId, userName });
   }
 
   @Patch('database-views/:id')
@@ -469,6 +471,7 @@ export class PagesController {
     if (typeof body.name === 'string') data.name = body.name;
     if (typeof body.type === 'string') data.type = body.type;
     if (typeof body.icon === 'string') data.icon = body.icon;
+    if (typeof body.isDefault === 'boolean') data.isDefault = body.isDefault;
     return this.databaseViews.updateDatabaseView(id, data, { userId, userName });
   }
 

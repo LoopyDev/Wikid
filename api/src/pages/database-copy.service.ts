@@ -152,9 +152,13 @@ export class DatabaseCopyService {
           await tx.databaseField.deleteMany({ where: { databaseId: target.id } });
           if (rows.length) await tx.databaseRow.deleteMany({ where: { databaseId: target.id } });
           await tx.databaseField.createMany({ data: fields });
+          const viewIds = new Map(source.views.map((view) => [view.id, randomUUID()]));
           await tx.databaseView.createMany({
-            data: source.views.map((view) => ({ databaseId: target.id, name: view.name, type: view.type, icon: view.icon, position: view.position, config: json(view.config) })),
+            data: source.views.map((view) => ({ id: viewIds.get(view.id)!, databaseId: target.id, name: view.name, type: view.type, icon: view.icon, position: view.position, config: json(view.config) })),
           });
+          // It opens on the same view as the original
+          const defaultViewId = source.defaultViewId ? (viewIds.get(source.defaultViewId) ?? null) : null;
+          if (defaultViewId) await tx.database.update({ where: { id: target.id }, data: { defaultViewId } });
           await tx.databaseForm.createMany({
             data: source.forms.map((form) => ({ databaseId: target.id, name: form.name, icon: form.icon, position: form.position, fields: json(form.fields) })),
           });
