@@ -1446,7 +1446,7 @@ watch(
 onBeforeUnmount(() => clearTimeout(connectionNoticeTimer));
 const { attachAwarenessListener, caretLeftForCell, cellEditor, releaseCell, clearLocalCellCursor, focusCellInput, getCellPresence, handleCaretMouse, handleCaretNavigate, markCellBlur, markCellFocus, markCellTyping, onTableFocusOut, presenceUser, setCellInputRef, updateAwarenessUser } = useCellPresence({ emit, activeUser, collabProvider, isCollabEnabled, tableWrapRef, flushPendingEnsureRowPages, scheduleSortRefresh });
 
-const { savedViews, normalizeSavedView, createSavedView, deleteSavedView, renameSavedView, patchActiveViewConfig, activeViewFilters, activeViewSorts, activeFilterCount, setFilterMatch, addFilterRule, updateFilterRule, filterRuleChoices, toggleFilterChoice, changeFilterRuleField, removeFilterRule, addSortRule, updateSortRule, removeSortRule, setBoardGroupField, setGalleryCardField, setGalleryCardFields, setGalleryCoverMax, setGalleryShowColors, setCardColorField, setCardColorStyle, setListOpenField, fieldChoices, filterMenu, filterMenuRef, filterMenuStyle, openFilterMenu, closeFilterMenu, sortMenu, sortMenuRef, sortMenuStyle, openSortMenu, closeSortMenu } = useSavedViews({ props, workspace, fields, fieldById, activeViewId, activeSavedView, hasApi, activeUser, error, canCreateForms, runWithSavingIndicator, closeFormMenu, closeColumnsMenu, getChoiceLabel, databaseRootRef });
+const { savedViews, normalizeSavedView, createSavedView, deleteSavedView, renameSavedView, patchActiveViewConfig, activeViewFilters, activeViewSorts, activeFilterCount, setFilterMatch, addFilterRule, updateFilterRule, filterRuleChoices, toggleFilterChoice, changeFilterRuleField, removeFilterRule, addSortRule, updateSortRule, removeSortRule, setBoardGroupField, renameGroupsFor, toggleGroupHidden, toggleGroupCollapsed: toggleGroupCollapsedSetting, setGalleryCardField, setGalleryCardFields, setGalleryCoverMax, setGalleryShowColors, setCardColorField, setCardColorStyle, setListOpenField, fieldChoices, filterMenu, filterMenuRef, filterMenuStyle, openFilterMenu, closeFilterMenu, sortMenu, sortMenuRef, sortMenuStyle, openSortMenu, closeSortMenu } = useSavedViews({ props, workspace, fields, fieldById, activeViewId, activeSavedView, hasApi, activeUser, error, canCreateForms, runWithSavingIndicator, closeFormMenu, closeColumnsMenu, getChoiceLabel, databaseRootRef });
 
 watch(
   () => [fieldMenu.value.open, fieldMenu.value.fieldId],
@@ -2286,7 +2286,7 @@ const tableRows = computed(() => {
   });
 });
 
-const { viewFilteredRows, viewSorting, shownRows, boardGroupField, boardColumns, cardBodyFields, cardFieldCandidates, galleryCardField, galleryCardValue, openRowCard, rowTitle } = useViewRows({ fields, fieldById, tableRows, activeSavedView, isBoardView, hiddenFieldIdSet, displayValueForField, getChoiceLabel, rowPageId, openRowPageOverlay, ensureRowPage, isReadonly, workspace, sortedRows: () => table.getRowModel().rows.map((row) => row.original) });
+const { shownBoardColumns, hiddenGroupSet, isGroupCollapsed, viewFilteredRows, viewSorting, shownRows, boardGroupField, boardColumns, cardBodyFields, cardFieldCandidates, galleryCardField, galleryCardValue, openRowCard, rowTitle } = useViewRows({ fields, fieldById, tableRows, activeSavedView, isBoardView, hiddenFieldIdSet, displayValueForField, getChoiceLabel, rowPageId, openRowPageOverlay, ensureRowPage, isReadonly, workspace, sortedRows: () => table.getRowModel().rows.map((row) => row.original) });
 
 // Board: a card dragged to another column, or moved with its "Move to" list (by keyboard, or on a
 // phone where dragging fights scrolling), takes that column's choice. A card moved where the view's
@@ -2306,12 +2306,20 @@ const boardColumnsRef = ref(null);
 const viewOptionsSlot = ref(null);
 const boardMaxHeight = useFitToWindow(boardColumnsRef, computed(() => isBoardView.value && !props.embedded));
 // ...and scrolled down, each column's cards stay in sight (see the composable)
+// (Its columns as shown: one unfolded or shown again has new cards to keep in sight)
 useBoardStickyCards(
   boardColumnsRef,
   isBoardView,
-  computed(() => boardColumns.value.map((column) => `${column.key}:${column.rows.length}`).join('|'))
+  computed(() => shownBoardColumns.value.map((column) => `${column.key}:${column.rows.length}:${isGroupCollapsed(column.key) ? 'folded' : 'open'}`).join('|'))
 );
-const boardColumnOf = (rowId) => boardColumns.value.find((column) => column.rows.some((row) => row.id === rowId)) || null;
+const boardColumnsStyle = computed(() => (boardMaxHeight.value ? { maxHeight: `${boardMaxHeight.value}px` } : null));
+// The column a card shows in (none: the view's filter or a hidden group leaves it out)
+const boardColumnOf = (rowId) => shownBoardColumns.value.find((column) => column.rows.some((row) => row.id === rowId)) || null;
+// Folding a column up closes a "+ New" box open in it
+const toggleGroupCollapsed = (key) => {
+  if (boardAddKey.value === key && !isGroupCollapsed(key)) closeBoardAdd();
+  toggleGroupCollapsedSetting(key);
+};
 const showBoardNotice = (notice) => {
   clearTimeout(boardNoticeTimer);
   boardMoveNotice.value = notice;
@@ -2796,6 +2804,7 @@ const commitFieldOptions = async () => {
   if (JSON.stringify(cleaned) === JSON.stringify(current) && !renames.size) return;
   const nextOptions = { ...normalizeFieldOptions(field), choices: cleaned };
   const saved = await updateField(field, { options: nextOptions }, { renames });
+  if (saved && renames.size) renameGroupsFor(field.id, renames);
   // Only this field's draft, if it's still open, and only once saved (or the renames are kept to retry)
   if (saved && optionsDraftFieldId.value === field.id) {
     optionsDraft.value = cleaned.map((choice) => ({ ...choice, was: choice.value }));
@@ -4620,6 +4629,13 @@ onBeforeUnmount(() => {
                     <option value="tint">Tint</option>
                   </select>
                 </label>
+                <template v-if="boardGroupField">
+                  <div class="db-view-options__heading">Groups</div>
+                  <label v-for="column in boardColumns" :key="column.key" class="db-card-fields__option">
+                    <input type="checkbox" :checked="!hiddenGroupSet.has(column.key)" @change="toggleGroupHidden(column.key)" />
+                    {{ column.label }}
+                  </label>
+                </template>
                 <div class="db-view-options__heading">Card fields</div>
                 <label v-for="field in cardFieldCandidates" :key="field.id" class="db-card-fields__option">
                   <input type="checkbox" :checked="cardFieldShown(field.id)" @change="toggleCardField(field.id)" />
@@ -4636,23 +4652,35 @@ onBeforeUnmount(() => {
           <div
             ref="boardColumnsRef"
             class="db-board__columns"
-            :style="boardMaxHeight ? { maxHeight: `${boardMaxHeight}px` } : null"
+            :style="boardColumnsStyle"
           >
+            <div v-if="!shownBoardColumns.length" class="db-board__all-hidden muted">Every group is hidden: View options shows them again.</div>
             <div
-              v-for="column in boardColumns"
+              v-for="column in shownBoardColumns"
               :key="column.key"
-              :class="['db-board__column', colorClassFor(column.color, 'db-board__column'), { 'db-board__column--drop': boardDropKey === column.key }]"
+              :class="['db-board__column', colorClassFor(column.color, 'db-board__column'), { 'db-board__column--drop': boardDropKey === column.key, 'db-board__column--collapsed': isGroupCollapsed(column.key) }]"
               :style="colorStyleFor(column.color, { column: true })"
               @dragover="onBoardColumnDragOver(column, $event)"
               @dragleave="onBoardColumnDragLeave(column, $event)"
               @drop="onBoardColumnDrop(column, $event)"
             >
               <div class="db-board__column-header">
+                <button
+                  v-if="canConfigureView && boardGroupField"
+                  class="db-board__collapse"
+                  type="button"
+                  :aria-expanded="!isGroupCollapsed(column.key)"
+                  :aria-label="`${isGroupCollapsed(column.key) ? 'Expand' : 'Collapse'} ${column.label}`"
+                  :title="isGroupCollapsed(column.key) ? 'Expand' : 'Collapse'"
+                  @click="toggleGroupCollapsed(column.key)"
+                >
+                  <i :class="['bi', isGroupCollapsed(column.key) ? 'bi-chevron-right' : 'bi-chevron-down']" aria-hidden="true"></i>
+                </button>
                 <span v-if="column.color" class="db-board__column-dot" :style="{ backgroundColor: column.color }" aria-hidden="true"></span>
                 <span class="db-board__column-title">{{ column.label }}</span>
                 <span class="db-view-tab__count">{{ column.rows.length }}</span>
               </div>
-              <div class="db-board__cards">
+              <div v-if="!isGroupCollapsed(column.key)" class="db-board__cards">
                 <div
                   v-for="row in column.rows"
                   :key="row.id"
@@ -4685,7 +4713,7 @@ onBeforeUnmount(() => {
                     :value="column.key"
                     @change="moveBoardCard(row, $event.target.value, { refocus: true }); $event.target.value = column.key"
                   >
-                    <option v-for="target in boardColumns" :key="target.key" :value="target.key">{{ target.label }}</option>
+                    <option v-for="target in shownBoardColumns" :key="target.key" :value="target.key">{{ target.label }}</option>
                   </select>
                 </div>
                 <div v-if="!column.rows.length && boardAddKey !== column.key" class="db-board__empty muted">—</div>

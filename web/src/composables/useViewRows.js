@@ -170,6 +170,11 @@ export function useViewRows({ fields, fieldById, tableRows, activeSavedView, isB
     columns.push({ key: '__none__', label: 'No value', rows: noneRows });
     return columns;
   });
+  // The groups the view shows (not those it hides), and whether one's folded up
+  const hiddenGroupSet = computed(() => new Set(activeSavedView.value?.config?.hiddenGroups || []));
+  const collapsedGroupSet = computed(() => new Set(activeSavedView.value?.config?.collapsedGroups || []));
+  const shownBoardColumns = computed(() => boardColumns.value.filter((column) => !hiddenGroupSet.value.has(column.key)));
+  const isGroupCollapsed = (key) => collapsedGroupSet.value.has(key);
   const galleryCardField = computed(() => {
     const id = activeSavedView.value?.config?.cardFieldId;
     return id ? fieldById.value.get(id) || null : null;
@@ -208,5 +213,5 @@ export function useViewRows({ fields, fieldById, tableRows, activeSavedView, isB
     if (targetPage && typeof openRowPageOverlay === 'function') openRowPageOverlay(targetPage);
   };
 
-  return { viewFilteredRows, viewSorting, shownRows, boardGroupField, boardColumns, cardBodyFields, cardFieldCandidates, galleryCardField, galleryCardValue, openRowCard, rowTitle };
+  return { shownBoardColumns, hiddenGroupSet, isGroupCollapsed, viewFilteredRows, viewSorting, shownRows, boardGroupField, boardColumns, cardBodyFields, cardFieldCandidates, galleryCardField, galleryCardValue, openRowCard, rowTitle };
 }

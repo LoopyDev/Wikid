@@ -212,4 +212,81 @@ test.describe('board view', () => {
     await name.press('Enter');
     await expect.poll(() => statusOf('Deploy')).toBe('Doing');
   });
+
+  test("groups hidden from View options, or folded up from a column's header, stay so for the view", async ({ alice: page, workspaceId }) => {
+    const { id, statusOf } = await boardWith(page, workspaceId, [['Write', 'To do'], ['Test', 'Doing'], ['Ship', 'Done']]);
+    const titles = () => main(page).locator('.db-board__column-title').allInnerTexts();
+    const config = async () => (await (await page.request.get(`/api/pages/${id}/database`)).json()).views[0].config;
+    await expect.poll(titles).toEqual(['To do', 'Doing', 'Done', 'No value']);
+
+    // Hidden: gone from the board, and from a card's "Move to" list
+    await openViewOptions(page);
+    await main(page).locator('.db-card-fields__option', { hasText: /^\s*No value\s*$/ }).locator('input').uncheck();
+    await main(page).locator('.db-card-fields__option', { hasText: /^\s*Done\s*$/ }).locator('input').uncheck();
+    await expect.poll(titles).toEqual(['To do', 'Doing']);
+    await expect(card(page, 'Write').locator('.db-board__move option')).toHaveText(['To do', 'Doing']);
+    await expect.poll(async () => (await config()).hiddenGroups?.sort()).toEqual(['Done', '__none__']);
+    await main(page).locator('.db-card-fields__option', { hasText: /^\s*Done\s*$/ }).locator('input').check();
+    await page.keyboard.press('Escape');
+    await page.mouse.click(5, 5);
+    await expect.poll(titles).toEqual(['To do', 'Doing', 'Done']);
+
+    // Folded up: its cards hidden, its count still shown; a card can still be dropped on it
+    await column(page, 'Doing').getByRole('button', { name: 'Collapse Doing' }).click();
+    await expect(column(page, 'Doing')).toHaveClass(/db-board__column--collapsed/);
+    await expect(card(page, 'Test')).toHaveCount(0);
+    await expect(column(page, 'Doing').locator('.db-view-tab__count')).toHaveText('1');
+    await expect.poll(async () => (await config()).collapsedGroups).toEqual(['Doing']);
+    await card(page, 'Write').locator('.db-board__card').dragTo(column(page, 'Doing'));
+    await expect.poll(() => statusOf('Write')).toBe('Doing');
+    await expect(column(page, 'Doing').locator('.db-view-tab__count')).toHaveText('2');
+
+    // Kept with the view
+    await page.reload();
+    await main(page).getByRole('button', { name: 'Board' }).click();
+    await expect.poll(titles).toEqual(['To do', 'Doing', 'Done']);
+    await expect(column(page, 'Doing')).toHaveClass(/db-board__column--collapsed/);
+    await column(page, 'Doing').getByRole('button', { name: 'Expand Doing' }).click();
+    await expect(column(page, 'Doing').locator('.db-board__card-title')).toHaveText(['Write', 'Test']);
+    await expect.poll(async () => (await config()).collapsedGroups ?? []).toEqual([]);
+  });
+
+  test('grouped by another column, the hidden and folded-up groups start again', async ({ alice: page, workspaceId }) => {
+    const { id } = await boardWith(page, workspaceId, [['Write', 'To do']]);
+    const view = (await (await page.request.get(`/api/pages/${id}/database`)).json()).views[0];
+    await page.request.patch(`/api/database-views/${view.id}`, { data: { configPatch: { hiddenGroups: ['Done'], collapsedGroups: ['Doing'] } } });
+    const priority = (await (await page.request.post(`/api/pages/${id}/database/fields`, { data: { name: 'Priority', type: 'SELECT', options: { choices: ['High', 'Low'] } } })).json()).id;
+    await page.reload();
+    await main(page).getByRole('button', { name: 'Board' }).click();
+    await openViewOptions(page);
+    await main(page).getByLabel('Group by').selectOption(priority);
+    const groups = async () => {
+      const config = (await (await page.request.get(`/api/pages/${id}/database`)).json()).views[0].config;
+      return [config.groupFieldId, config.hiddenGroups ?? [], config.collapsedGroups ?? []];
+    };
+    await expect.poll(groups).toEqual([priority, [], []]);
+    // Through the API too (MCP, another app): the server lets them go
+    await page.request.patch(`/api/database-views/${view.id}`, { data: { configPatch: { hiddenGroups: ['High'], collapsedGroups: ['Low'] } } });
+    const status = view.config.groupFieldId;
+    await page.request.patch(`/api/database-views/${view.id}`, { data: { configPatch: { groupFieldId: status } } });
+    expect(await groups()).toEqual([status, [], []]);
+  });
+
+  test('a hidden or folded-up group follows its choice renamed', async ({ alice: page, workspaceId }) => {
+    const { id } = await boardWith(page, workspaceId, [['Write', 'To do'], ['Ship', 'Done']]);
+    const view = (await (await page.request.get(`/api/pages/${id}/database`)).json()).views[0];
+    await page.request.patch(`/api/database-views/${view.id}`, { data: { configPatch: { hiddenGroups: ['Done'], collapsedGroups: ['To do'] } } });
+    await page.reload();
+    await main(page).getByRole('button', { name: 'Table', exact: true }).click();
+    await main(page).locator('thead th', { hasText: 'Status' }).locator('button').first().click();
+    await page.getByRole('button', { name: /^Opt\s*Options/ }).click();
+    await page.locator('.db-option-row').nth(2).locator('.db-option-input').fill('Complete');
+    await page.mouse.click(5, 300);
+    await expect.poll(async () => {
+      const config = (await (await page.request.get(`/api/pages/${id}/database`)).json()).views[0].config;
+      return [config.hiddenGroups, config.collapsedGroups];
+    }).toEqual([['Complete'], ['To do']]);
+    await main(page).getByRole('button', { name: 'Board', exact: true }).click();
+    await expect.poll(() => main(page).locator('.db-board__column-title').allInnerTexts()).toEqual(['To do', 'Doing', 'No value']);
+  });
 });

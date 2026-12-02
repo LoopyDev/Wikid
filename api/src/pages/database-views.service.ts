@@ -130,6 +130,12 @@ export class DatabaseViewsService {
       : [];
 
     const groupFieldId = fieldIds.has(source.groupFieldId) ? (source.groupFieldId as string) : null;
+    // The groups (a board's columns: a choice's value, or __none__ for "No value") the view hides,
+    // and those shown folded up
+    const groupKeys = (value: unknown) =>
+      Array.isArray(value) ? [...new Set(value.filter((key): key is string => typeof key === 'string' && key !== '' && key.length <= 500))].slice(0, 500) : [];
+    const hiddenGroups = groupFieldId ? groupKeys(source.hiddenGroups) : [];
+    const collapsedGroups = groupFieldId ? groupKeys(source.collapsedGroups) : [];
     const cardFieldId = fieldIds.has(source.cardFieldId) ? (source.cardFieldId as string) : null;
     // A board's or gallery's cards in the colour of their value in this (select) column
     const cardColorFieldId = selectFieldIds.has(source.cardColorFieldId) ? (source.cardColorFieldId as string) : null;
@@ -152,6 +158,8 @@ export class DatabaseViewsService {
       sorts,
       hiddenFieldIds,
       groupFieldId,
+      hiddenGroups,
+      collapsedGroups,
       cardFieldId,
       cardColorFieldId,
       cardColorStyle,
@@ -268,6 +276,13 @@ export class DatabaseViewsService {
         if (key === '__proto__' || key === 'constructor' || key === 'prototype') continue;
         if (value === null) delete merged[key];
         else merged[key] = value;
+      }
+      // Grouped by another column: the groups hidden or folded up were the last one's ('No value'
+      // and any choice the two share would otherwise carry over), unless given with it
+      const previous = (current.config as Record<string, unknown> | null)?.groupFieldId ?? null;
+      if ((merged.groupFieldId ?? null) !== previous) {
+        if (!('hiddenGroups' in (patch as object))) delete merged.hiddenGroups;
+        if (!('collapsedGroups' in (patch as object))) delete merged.collapsedGroups;
       }
       const config = await this.sanitizeDatabaseViewConfig(databaseId, merged);
       // (Its settings compared too: two saves in the same millisecond have the same time)

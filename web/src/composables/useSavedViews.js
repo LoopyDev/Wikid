@@ -1,7 +1,7 @@
 import { computed, nextTick, onBeforeUnmount, ref } from 'vue';
 import { api } from '../api/client';
 import { normalizeFieldOptions } from '../utils/database/fieldOptions';
-import { normalizeViewConfig, normalizeViewType, operatorsForFieldType, valueForOperator, VIEW_TYPE_LABELS } from '../utils/database/views';
+import { normalizeViewConfig, normalizeViewType, operatorsForFieldType, renamedGroupKeys, valueForOperator, VIEW_TYPE_LABELS } from '../utils/database/views';
 
 // A database's saved views (table, board, gallery): creating, renaming and deleting them, and
 // their filters, sorts and board/gallery settings, saved shortly after each change; plus the filter
@@ -216,9 +216,30 @@ export function useSavedViews({ props, workspace, fields, fieldById, activeViewI
   const removeSortRule = (index) => {
     patchActiveViewConfig({ sorts: activeViewSorts.value.filter((_, i) => i !== index) });
   };
+  // (Groups hidden or folded up were the last column's: the server lets them go with it)
   const setBoardGroupField = (fieldId) => {
-    patchActiveViewConfig({ groupFieldId: fieldId || null });
+    const config = activeSavedView.value?.config;
+    const groupsChanged = (fieldId || null) !== (config?.groupFieldId || null);
+    patchActiveViewConfig({ groupFieldId: fieldId || null, ...(groupsChanged ? { hiddenGroups: undefined, collapsedGroups: undefined } : {}) });
   };
+  // A column's choices renamed: the groups hidden or folded up in each view grouped by it follow
+  const renameGroupsFor = (fieldId, renames) => {
+    for (const view of savedViews.value) {
+      if (view.config?.groupFieldId !== fieldId) continue;
+      const hidden = renamedGroupKeys(view.config.hiddenGroups, renames);
+      const collapsed = renamedGroupKeys(view.config.collapsedGroups, renames);
+      if (hidden || collapsed) patchViewConfig(view.id, { ...(hidden ? { hiddenGroups: hidden } : {}), ...(collapsed ? { collapsedGroups: collapsed } : {}) });
+    }
+  };
+  // A group (a board's column, by key) hidden or shown again, folded up or opened: kept with the view
+  const toggleGroupIn = (setting, key) => {
+    const keys = new Set(activeSavedView.value?.config?.[setting] || []);
+    if (keys.has(key)) keys.delete(key);
+    else keys.add(key);
+    patchActiveViewConfig({ [setting]: keys.size ? [...keys] : undefined });
+  };
+  const toggleGroupHidden = (key) => toggleGroupIn('hiddenGroups', key);
+  const toggleGroupCollapsed = (key) => toggleGroupIn('collapsedGroups', key);
   const setGalleryCardField = (fieldId) => {
     patchActiveViewConfig({ cardFieldId: fieldId || null });
   };
@@ -312,5 +333,5 @@ export function useSavedViews({ props, workspace, fields, fieldById, activeViewI
   const filterMenuStyle = computed(() => ({ top: `${filterMenu.value.y}px`, left: `${filterMenu.value.x}px` }));
   const sortMenuStyle = computed(() => ({ top: `${sortMenu.value.y}px`, left: `${sortMenu.value.x}px` }));
 
-  return { savedViews, normalizeSavedView, createSavedView, deleteSavedView, renameSavedView, patchActiveViewConfig, activeViewFilters, activeViewSorts, activeFilterCount, setFilterMatch, addFilterRule, updateFilterRule, filterRuleChoices, toggleFilterChoice, changeFilterRuleField, removeFilterRule, addSortRule, updateSortRule, removeSortRule, setBoardGroupField, setGalleryCardField, setGalleryCardFields, setGalleryCoverMax, setGalleryShowColors, setCardColorField, setCardColorStyle, setListOpenField, fieldChoices, filterMenu, filterMenuRef, filterMenuStyle, openFilterMenu, closeFilterMenu, sortMenu, sortMenuRef, sortMenuStyle, openSortMenu, closeSortMenu };
+  return { savedViews, normalizeSavedView, createSavedView, deleteSavedView, renameSavedView, patchActiveViewConfig, activeViewFilters, activeViewSorts, activeFilterCount, setFilterMatch, addFilterRule, updateFilterRule, filterRuleChoices, toggleFilterChoice, changeFilterRuleField, removeFilterRule, addSortRule, updateSortRule, removeSortRule, setBoardGroupField, renameGroupsFor, toggleGroupHidden, toggleGroupCollapsed, setGalleryCardField, setGalleryCardFields, setGalleryCoverMax, setGalleryShowColors, setCardColorField, setCardColorStyle, setListOpenField, fieldChoices, filterMenu, filterMenuRef, filterMenuStyle, openFilterMenu, closeFilterMenu, sortMenu, sortMenuRef, sortMenuStyle, openSortMenu, closeSortMenu };
 }

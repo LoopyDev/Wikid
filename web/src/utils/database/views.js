@@ -104,6 +104,14 @@ export const dateSearchText = (value, { withTime = false } = {}) => {
   return text;
 };
 
+// A view's groups (hidden or folded up, by key) after its column's choices are renamed (old value to
+// new): each key follows its choice, two that become one kept once. null if none changed.
+export const renamedGroupKeys = (keys, renames) => {
+  if (!Array.isArray(keys) || !keys.length || !renames?.size) return null;
+  const next = [...new Set(keys.map((key) => renames.get(key) ?? key))];
+  return next.length === keys.length && next.every((key, i) => key === keys[i]) ? null : next;
+};
+
 // ---------------------------------------------------------------------------
 // Saved views (persisted, filterable Table / Gallery / Board views)
 // ---------------------------------------------------------------------------
@@ -205,6 +213,9 @@ export const normalizeViewConfig = (config) => {
     sorts,
     hiddenFieldIds,
     groupFieldId: typeof src.groupFieldId === 'string' ? src.groupFieldId : null,
+    // The groups (a board's columns, by key) the view hides, and those folded up
+    hiddenGroups: Array.isArray(src.hiddenGroups) ? src.hiddenGroups.filter((key) => typeof key === 'string') : [],
+    collapsedGroups: Array.isArray(src.collapsedGroups) ? src.collapsedGroups.filter((key) => typeof key === 'string') : [],
     cardColorFieldId: typeof src.cardColorFieldId === 'string' ? src.cardColorFieldId : null,
     cardColorStyle: src.cardColorStyle === 'tint' ? 'tint' : 'stripe',
     cardFieldId: typeof src.cardFieldId === 'string' ? src.cardFieldId : null,

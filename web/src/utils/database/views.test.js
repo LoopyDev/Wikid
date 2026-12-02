@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { OPERATOR_LABELS, choicePlaces, compareChoices, dateSearchText, normalizeViewConfig, normalizeViewType, operatorNeedsValue, operatorsForFieldType, ruleHasValue, sortByType, toComparableDate, valueForOperator } from './views';
+import { OPERATOR_LABELS, choicePlaces, compareChoices, dateSearchText, normalizeViewConfig, renamedGroupKeys, normalizeViewType, operatorNeedsValue, operatorsForFieldType, ruleHasValue, sortByType, toComparableDate, valueForOperator } from './views';
 
 const sorted = (type, values) => [...values].sort((a, b) => sortByType(type, a, b));
 
@@ -80,6 +80,8 @@ describe('view settings', () => {
         sorts: [{ fieldId: 'f1', direction: 'desc' }, { fieldId: 'f2', direction: 'sideways' }, {}],
         hiddenFieldIds: ['f3', 4],
         groupFieldId: 'f1',
+        hiddenGroups: ['Done', 3, '__none__'],
+        collapsedGroups: 'Doing',
         cardColorFieldId: 'f4',
         cardColorStyle: 'tint',
         cardFieldIds: ['f2', 7],
@@ -93,6 +95,8 @@ describe('view settings', () => {
       ],
       hiddenFieldIds: ['f3'],
       groupFieldId: 'f1',
+      hiddenGroups: ['Done', '__none__'],
+      collapsedGroups: [],
       cardColorFieldId: 'f4',
       cardColorStyle: 'tint',
       cardFieldId: null,
@@ -109,6 +113,8 @@ describe('view settings', () => {
       sorts: [],
       hiddenFieldIds: [],
       groupFieldId: null,
+      hiddenGroups: [],
+      collapsedGroups: [],
       cardColorFieldId: null,
       cardColorStyle: 'stripe',
       cardFieldId: null,
@@ -163,5 +169,18 @@ describe('dateSearchText', () => {
     expect(dateSearchText('')).toBe('');
     expect(dateSearchText(null)).toBe('');
     expect(dateSearchText('someday')).toBe('someday');
+  });
+});
+
+describe('renamedGroupKeys', () => {
+  it('has each group follow its renamed choice, two that become one kept once', () => {
+    expect(renamedGroupKeys(['Done', '__none__'], new Map([['Done', 'Complete']]))).toEqual(['Complete', '__none__']);
+    expect(renamedGroupKeys(['Done', 'Shipped'], new Map([['Shipped', 'Done']]))).toEqual(['Done']);
+  });
+  it('is null when nothing changes', () => {
+    expect(renamedGroupKeys(['Done'], new Map([['Doing', 'Started']]))).toBeNull();
+    expect(renamedGroupKeys([], new Map([['Done', 'Complete']]))).toBeNull();
+    expect(renamedGroupKeys(undefined, new Map([['Done', 'Complete']]))).toBeNull();
+    expect(renamedGroupKeys(['Done'], new Map())).toBeNull();
   });
 });
