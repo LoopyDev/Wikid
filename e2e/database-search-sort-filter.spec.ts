@@ -20,7 +20,9 @@ async function setUp(page: Page, workspaceId: string) {
   const zones = await createPage(page, workspaceId, { title: unique('Zones'), kind: 'DATABASE' });
   const zoneA = await addRow(page, zones, { [await nameField(page, zones)]: 'Zone A' });
   const id = await createPage(page, workspaceId, { title: unique('Exhibits'), kind: 'DATABASE' });
-  await page.goto(`/doc/${id}`);
+  // Who's signed in (from the app's start page, not the database: one open while columns are added
+  // through the API can drop one, the race in "Database first opened while an API change lands")
+  await page.goto('/');
   const me = await page.evaluate(() => JSON.parse(localStorage.getItem('wikid:user') || '{}').id);
   const f = {
     name: await nameField(page, id),
