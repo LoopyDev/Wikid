@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { OPERATOR_LABELS, choicePlaces, compareChoices, normalizeViewConfig, normalizeViewType, operatorNeedsValue, operatorsForFieldType, ruleHasValue, sortByType, toComparableDate, valueForOperator } from './views';
+import { OPERATOR_LABELS, choicePlaces, compareChoices, dateSearchText, normalizeViewConfig, normalizeViewType, operatorNeedsValue, operatorsForFieldType, ruleHasValue, sortByType, toComparableDate, valueForOperator } from './views';
 
 const sorted = (type, values) => [...values].sort((a, b) => sortByType(type, a, b));
 
@@ -145,5 +145,23 @@ describe('"is any of" and "is none of" for a select', () => {
     expect(ruleHasValue({ operator: 'is', value: 'x' })).toBe(true);
     expect(ruleHasValue({ operator: 'is', value: '' })).toBe(false);
     expect(ruleHasValue({ operator: 'is_empty', value: null })).toBe(true);
+  });
+});
+
+describe('dateSearchText', () => {
+  it('has a date as stored and as the browser shows it, that day where you are', () => {
+    const text = dateSearchText('2026-12-25');
+    expect(text).toContain('2026-12-25');
+    expect(text).toContain(new Date(2026, 11, 25).toLocaleDateString());
+    expect(text).toContain(new Date(2026, 11, 25).toLocaleDateString(undefined, { dateStyle: 'medium' }));
+    // (Not the day before, as midnight in London would be somewhere west of it)
+    expect(text).not.toContain(new Date(2026, 11, 24).toLocaleDateString(undefined, { dateStyle: 'medium' }));
+  });
+  it('has the time too when asked, nothing for no date, and leaves what isn\'t a date as it is', () => {
+    const at = '2026-03-04T10:30:00.000Z';
+    expect(dateSearchText(at, { withTime: true })).toContain(new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }));
+    expect(dateSearchText('')).toBe('');
+    expect(dateSearchText(null)).toBe('');
+    expect(dateSearchText('someday')).toBe('someday');
   });
 });

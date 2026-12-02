@@ -123,6 +123,12 @@ export const getRelationEntries = (row, field) => {
 
 export const shouldClearCell = (value) => value === null || value === '' || (Array.isArray(value) && value.length === 0);
 
+// A cell showing nothing: what filters call empty, and what sorts put last
+export const isEmptyDisplay = (value) => value === null || value === undefined || value === '' || (Array.isArray(value) && value.length === 0);
+
+// A checkbox cell ticked (stored as true, or as "true" by older saves)
+export const isTicked = (value) => value === true || value === 'true';
+
 export const valueForField = (row, field) => {
   const value = row?.data?.[field.id];
   if (field.type === 'RELATION') {
