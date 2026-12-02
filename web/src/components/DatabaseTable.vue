@@ -16,14 +16,14 @@ import FormBuilder from './FormBuilder.vue';
 import { keptValueKey, notFitText, planTypeChange } from '../utils/database/typeChange';
 import { linkHref } from '../utils/database/links';
 import { settleChoiceCell, settledOptionsDraft } from '../utils/database/choiceChange';
-import { getAssetTagValue, getMultiSelectValues, getRelationEntries, getRowIdValue, normalizeCellValue, normalizeFilterValues, normalizeRelationEntry, renderRowIdCell, shouldClearCell, stringifyValue, valueForField } from '../utils/database/cellValues';
+import { getAssetTagValue, getMultiSelectValues, getRelationEntries, getRowIdValue, isEmptyDisplay, isTicked, normalizeCellValue, normalizeFilterValues, normalizeRelationEntry, renderRowIdCell, shouldClearCell, stringifyValue, valueForField } from '../utils/database/cellValues';
 import { clearYMap, cloneForSeed, ensureCollabRowDataMap, generateId, hydrateRow, readCollabOrder } from '../utils/database/collabRows';
 import { ROW_COLORS, ROW_COLOR_KEY, rowColor, rgbaFromHex, multiSelectDotStyle, multiSelectPillStyle } from '../utils/database/colors';
 import { ADD_COLUMN_ID, ADD_COLUMN_LABEL, ADD_COLUMN_SIZE, ASSET_TAG_COLUMN_SIZE, AUTO_SIZE_BASE, AUTO_SIZE_BUFFER, AUTO_SIZE_CHAR_LIMIT, AUTO_SIZE_CHAR_WIDTH, AUTO_SIZE_FIRST_EXTRA, AUTO_SIZE_MULTI_MEMBERS_PLACEHOLDER, AUTO_SIZE_MULTI_PILL_GAP, AUTO_SIZE_MULTI_PILL_PADDING, AUTO_SIZE_MULTI_PLACEHOLDER, AUTO_SIZE_PAGE_ICON_EXTRA, AUTO_SIZE_RELATION_PLACEHOLDER, AUTO_SIZE_SELECT_EXTRA, AUTO_SIZE_SELECT_PLACEHOLDER, COLUMN_DEFAULT_SIZE, COLUMN_MAX_SIZE, COLUMN_MIN_SIZE, FIRST_COLUMN_MIN_SIZE, ROW_ID_COLUMN_ID, ROW_ID_COLUMN_LABEL, ROW_ID_COLUMN_MIN_SIZE, ROW_ID_COLUMN_SIZE } from '../utils/database/columnLayout';
 import { AUDIT_VIEW_ID, DEFAULT_INITIAL_STATUS, GOVERNANCE_FILTER_ID, auditStatusOptions, getAuditStatusClass, getComplianceRecordId } from '../utils/database/compliance';
 import { fieldTypeIcons, fieldTypes, getFieldSource, getLinkedFromConfig, getRelationConfig, isAssetTagField, isLinkedFromField, isFieldDeleteLocked, isFieldOptionsLocked, isFieldReadOnly, isFieldTypeLocked, isLastEditedField, isMembersField, isPageField, isPeopleField, isPersonField, isCreatedByField, CREATED_BY_OPTIONS, isRelationField, isSelectField, normalizeFieldOptions, optionsForTypeChange } from '../utils/database/fieldOptions';
 import { DEFAULT_FORM_ICON, buildFormField, conditionValues, normalizeFormIcon } from '../utils/database/forms';
-import { LIST_OPERATORS, OPERATOR_LABELS, choicePlaces, compareChoices, operatorNeedsValue, operatorsForFieldType, sortByType, valueForOperator } from '../utils/database/views';
+import { LIST_OPERATORS, OPERATOR_LABELS, choicePlaces, compareChoices, dateSearchText, operatorNeedsValue, operatorsForFieldType, sortByType, valueForOperator } from '../utils/database/views';
 import { colorFromId } from '../utils/presenceColor';
 import { useFitToWindow } from '../composables/useFitToWindow';
 import { useBoardStickyCards } from '../composables/useBoardStickyCards';
@@ -1097,6 +1097,19 @@ const displayValueForField = (row, field) => {
     return getChoiceLabel(field, valueForField(row, field));
   }
   return valueForField(row, field);
+};
+
+// Whether the search box finds a cell: by what it shows. Its tags, people and linked rows by name; a
+// date as stored and as shown; a ticked checkbox by its column's whole name (search "Urgent" for the
+// rows ticked Urgent: not by part of it, or "a" would find every row with a box ticked)
+const cellMatchesSearch = (row, field, needle) => {
+  if (field.type === 'CHECKBOX') return isTicked(valueForField(row, field)) && (field.name || '').trim().toLowerCase() === needle;
+  const text = isLastEditedField(field)
+    ? dateSearchText(displayValueForField(row, field), { withTime: true })
+    : field.type === 'DATE'
+      ? dateSearchText(valueForField(row, field))
+      : stringifyValue(displayValueForField(row, field));
+  return text.toLowerCase().includes(needle);
 };
 
 // After a select's choices change, each cell follows: a renamed choice to its new name, a removed
@@ -2208,15 +2221,30 @@ const columns = computed(() => {
     const values = (row) => (field.type === 'SELECT' ? [valueForField(row.original, field)] : getMultiSelectValues(row.original, field));
     return (rowA, rowB) => compareChoices(places, values(rowA), values(rowB));
   };
+  // Empty cells last whichever way a column's sorted: the table turns a comparison round for a
+  // descending sort, which put them first. (Its own sortUndefined does this, but two empty cells
+  // never tie there, so a second sort was skipped for them)
+  const emptiesLast = (compare) => (rowA, rowB, columnId) => {
+    const aEmpty = isEmptyDisplay(rowA.getValue(columnId));
+    const bEmpty = isEmptyDisplay(rowB.getValue(columnId));
+    if (!aEmpty && !bEmpty) return compare(rowA, rowB, columnId);
+    if (aEmpty && bEmpty) return 0;
+    const last = aEmpty ? 1 : -1;
+    // (The sort the table's using: it's made by the time anything's sorted)
+    const sort = table.getState().sorting.find((entry) => entry.id === columnId);
+    return sort?.desc ? -last : last;
+  };
   const baseColumns = fields.value.map((field, index) => ({
     id: field.id,
-    accessorFn: (row) => displayValueForField(row, field),
+    // (A checkbox never ticked is as unticked as one ticked and unticked again: not empty)
+    accessorFn: (row) => (field.type === 'CHECKBOX' ? isTicked(valueForField(row, field)) : displayValueForField(row, field)),
     header: () => field.name || 'Field',
     cell: ({ row }) => h(DatabaseCell, { row: row.original, field }),
-    sortingFn:
+    sortingFn: emptiesLast(
       isSelectField(field) && !isPeopleField(field)
         ? choiceSort(field)
-        : (rowA, rowB, columnId) => sortByType(field.type, rowA.getValue(columnId), rowB.getValue(columnId)),
+        : (rowA, rowB, columnId) => sortByType(field.type, rowA.getValue(columnId), rowB.getValue(columnId))
+    ),
     size: COLUMN_DEFAULT_SIZE,
     minSize: index === 0 ? FIRST_COLUMN_MIN_SIZE : COLUMN_MIN_SIZE,
     maxSize: COLUMN_MAX_SIZE,
@@ -2596,6 +2624,15 @@ const toggleCardField = (fieldId) => {
   setGalleryCardFields(cardFieldCandidates.value.map((field) => field.id).filter((id) => shown.has(id)));
 };
 
+// The search as the table has it: anew when what it's matched against changes (a column renamed,
+// linked rows' or people's names arriving), not only when it's typed, so what's found stays right
+const searchState = computed(() => {
+  const text = globalFilter.value;
+  if (!text) return '';
+  void [fields.value, relationOptionsByPageId.value, workspaceMembers.value, pageMap.value];
+  return { text };
+});
+
 const table = useVueTable({
   get data() {
     return viewFilteredRows.value;
@@ -2608,7 +2645,7 @@ const table = useVueTable({
       return activeSavedView.value ? viewSorting.value : sorting.value;
     },
     get globalFilter() {
-      return globalFilter.value;
+      return searchState.value;
     },
     get columnSizing() {
       return columnSizing.value;
@@ -2636,7 +2673,8 @@ const table = useVueTable({
     sorting.value = typeof updater === 'function' ? updater(sorting.value) : updater;
   },
   onGlobalFilterChange: (updater) => {
-    globalFilter.value = typeof updater === 'function' ? updater(globalFilter.value) : updater;
+    const next = typeof updater === 'function' ? updater(searchState.value) : updater;
+    globalFilter.value = typeof next === 'string' ? next : (next?.text ?? '');
   },
   onColumnSizingChange: (updater) => {
     const next = typeof updater === 'function' ? updater(columnSizing.value) : updater;
@@ -2648,11 +2686,14 @@ const table = useVueTable({
   onColumnSizingInfoChange: (updater) => {
     columnSizingInfo.value = typeof updater === 'function' ? updater(columnSizingInfo.value) : updater;
   },
+  // Every column shown is searched (the table on its own searches only those whose first row holds
+  // text or a number: never tags, people, linked rows or checkboxes), by what it shows
+  getColumnCanGlobalFilter: (column) => column.id !== ADD_COLUMN_ID && column.getIsVisible(),
   globalFilterFn: (row, columnId, filterValue) => {
-    if (!filterValue) return true;
-    const needle = String(filterValue).toLowerCase();
-    const hay = stringifyValue(row.getValue(columnId)).toLowerCase();
-    return hay.includes(needle);
+    const needle = String(filterValue?.text ?? filterValue ?? '').trim().toLowerCase();
+    if (!needle) return true;
+    const field = fieldById.value.get(columnId);
+    return field ? cellMatchesSearch(row.original, field, needle) : stringifyValue(row.getValue(columnId)).toLowerCase().includes(needle);
   },
   getCoreRowModel: getCoreRowModel(),
   getFilteredRowModel: getFilteredRowModel(),

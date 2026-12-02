@@ -1,3 +1,4 @@
+import { formatDateTime, parseDate } from '../date-format';
 import { stringifyValue } from './cellValues';
 
 // Database views: view types, sorting, filter operators and view settings.
@@ -70,6 +71,37 @@ export const toComparableDate = (value) => {
   if (value == null || value === '') return null;
   const ts = typeof value === 'number' ? value : Date.parse(value);
   return Number.isNaN(ts) ? null : ts;
+};
+
+// A date as search finds it: as stored (2026-12-25) and as it's shown (25/12/2026 and 25 Dec 2026,
+// in the browser's own order), so what's typed from the screen finds it. A date alone (YYYY-MM-DD)
+// is that day where you are, not midnight in London; with a time (last edited), as its cell shows it
+// (formatDateTime). Worked out once a value: search goes through every date cell on each keystroke.
+let dateFormats = null;
+const dateSearchCache = new Map();
+export const dateSearchText = (value, { withTime = false } = {}) => {
+  if (value == null || value === '') return '';
+  const raw = String(value);
+  const key = `${withTime ? 't' : 'd'}${raw}`;
+  const cached = dateSearchCache.get(key);
+  if (cached !== undefined) return cached;
+  const day = /^(\d{4})-(\d{2})-(\d{2})$/.exec(raw);
+  const date = day ? new Date(Number(day[1]), Number(day[2]) - 1, Number(day[3])) : parseDate(raw);
+  let text = raw;
+  if (date) {
+    dateFormats ??= [
+      new Intl.DateTimeFormat(undefined),
+      new Intl.DateTimeFormat(undefined, { day: '2-digit', month: '2-digit', year: 'numeric' }),
+      new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }),
+      new Intl.DateTimeFormat(undefined, { dateStyle: 'long' }),
+    ];
+    const shown = dateFormats.map((format) => format.format(date));
+    if (withTime) shown.push(formatDateTime(date));
+    text = [raw, ...new Set(shown)].join(' ');
+  }
+  if (dateSearchCache.size > 10000) dateSearchCache.clear();
+  dateSearchCache.set(key, text);
+  return text;
 };
 
 // ---------------------------------------------------------------------------

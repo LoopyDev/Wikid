@@ -1,6 +1,6 @@
 import { computed } from 'vue';
 import { isPageField, normalizeFieldOptions } from '../utils/database/fieldOptions';
-import { getMultiSelectValues, stringifyValue, valueForField } from '../utils/database/cellValues';
+import { getMultiSelectValues, isEmptyDisplay, isTicked, stringifyValue, valueForField } from '../utils/database/cellValues';
 import { LIST_OPERATORS, ruleHasValue, toComparableDate, valueForOperator } from '../utils/database/views';
 
 // The rows a saved view shows: its filters and sort applied to the table's rows, and the board's
@@ -12,8 +12,7 @@ export function useViewRows({ fields, fieldById, tableRows, activeSavedView, isB
     if (!field) return true;
     const { operator } = rule;
     const display = displayValueForField(row, field);
-    const isEmpty =
-      display == null || display === '' || (Array.isArray(display) && display.length === 0);
+    const isEmpty = isEmptyDisplay(display);
     if (operator === 'is_empty') return isEmpty;
     if (operator === 'is_not_empty') return !isEmpty;
     // A person column holding (or not holding) whoever is looking
@@ -34,7 +33,7 @@ export function useViewRows({ fields, fieldById, tableRows, activeSavedView, isB
 
     if (field.type === 'CHECKBOX') {
       const raw = valueForField(row, field);
-      const checked = raw === true || raw === 'true';
+      const checked = isTicked(raw);
       if (operator === 'is_checked') return checked;
       if (operator === 'is_unchecked') return !checked;
       return true;
@@ -69,7 +68,9 @@ export function useViewRows({ fields, fieldById, tableRows, activeSavedView, isB
     if (field.type === 'DATE') {
       const a = toComparableDate(valueForField(row, field));
       const b = toComparableDate(rule.value);
-      if (a == null || b == null) return false;
+      if (b == null) return false;
+      // A row with no date isn't on that day (it's "not" it), and is never before or after one
+      if (a == null) return operator === 'is_not';
       switch (operator) {
         case 'is':
           return a === b;
@@ -89,11 +90,15 @@ export function useViewRows({ fields, fieldById, tableRows, activeSavedView, isB
     }
 
     if (field.type === 'MULTI_SELECT' || field.type === 'RELATION' || field.type === 'PERSON') {
-      const values = (Array.isArray(display) ? display : [display]).map((v) => String(v ?? '').toLowerCase());
-      const needle = String(rule.value ?? '').toLowerCase();
+      const values = (Array.isArray(display) ? display : [display]).map((v) => stringifyValue(v).trim().toLowerCase());
+      const needle = String(rule.value ?? '').trim().toLowerCase();
       if (!needle) return operator === 'not_contains';
-      if (operator === 'contains') return values.some((v) => v.includes(needle));
-      if (operator === 'not_contains') return !values.some((v) => v.includes(needle));
+      // One of the column's choices is a whole value: "Art" isn't in "Artist". Anything else (a linked
+      // row or a person typed, an Owners column, a filter saved as text) is found by part of a name
+      const isChoice = field.type === 'MULTI_SELECT' && normalizeFieldOptions(field).choices.some((choice) => String(choice.value ?? '').trim().toLowerCase() === needle);
+      const has = isChoice ? values.includes(needle) : values.some((v) => v.includes(needle));
+      if (operator === 'contains') return has;
+      if (operator === 'not_contains') return !has;
       return true;
     }
 
