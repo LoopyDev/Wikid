@@ -211,7 +211,7 @@ function formatDatabase({ db, fields, rows }) {
     const relation = f.options?.relation?.pageId ? `: to database ${f.options.relation.pageId}${f.options.relation.allowMultiple === true ? ', several rows' : ''}` : '';
     return `- ${f.name} (${f.type.toLowerCase()}${choices.length ? `: ${choices.join(', ')}` : relation})`;
   });
-  const views = (db.views ?? []).map((view) => formatView(view, fields));
+  const views = (db.views ?? []).map((view) => formatView(view, fields, db.defaultViewId));
   return [
     `# ${db.title || 'Untitled database'}`,
     '',
@@ -274,7 +274,7 @@ const OPERATOR_WORDS = {
 };
 
 /** A view in a line: its type, then what it shows and how. */
-function formatView(view, fields) {
+function formatView(view, fields, defaultViewId) {
   const config = view.config ?? {};
   const nameOf = (fieldId) => fields.find((f) => f.id === fieldId)?.name ?? fieldId;
   const parts = [];
@@ -293,7 +293,8 @@ function formatView(view, fields) {
   else if (tinted && String(view.type).toUpperCase() === 'BOARD') parts.push('columns tinted');
   else if (tinted && String(view.type).toUpperCase() === 'GALLERY') parts.push('cards tinted when coloured');
   if (config.hiddenFieldIds?.length) parts.push(`hiding ${config.hiddenFieldIds.map(nameOf).join(', ')}`);
-  return `- ${view.name} (${String(view.type).toLowerCase()})${parts.length ? `: ${parts.join('; ')}` : ''}`;
+  const opens = view.id === defaultViewId ? ', the database opens on it' : '';
+  return `- ${view.name} (${String(view.type).toLowerCase()}${opens})${parts.length ? `: ${parts.join('; ')}` : ''}`;
 }
 
 function findView(db, view) {
@@ -397,6 +398,7 @@ const viewSchema = {
   colourBy: z.string().nullable().optional().describe("For a board or gallery: a select or multi_select column whose choices' colours its cards take (null: none)"),
   colourStyle: z.string().optional().describe("For a board or gallery: how cards (and a board's columns, in their choice's colour) show colours: stripe (default) or tint"),
   hide: z.array(z.string()).optional().describe('Columns the view hides'),
+  opensOn: z.boolean().optional().describe('true: the database opens on this view; false: on the table of all its rows again'),
 };
 
 // The column types these tools make: not "linked from" (shown in the app, from a relation)
@@ -796,22 +798,23 @@ tool(
   'create_database_view',
   "Add a view to a database: a table, board, gallery or list of its rows, filtered, sorted, (a board) grouped by a select, and (a board or gallery) its cards coloured by a select's choices. get_database lists the views there.",
   { pageId: z.string().describe('Page id of the database'), name: z.string().describe('View name'), ...viewSchema },
-  async ({ pageId, ...given }) => {
+  async ({ pageId, opensOn, ...given }) => {
     const { fields } = await getDatabase(pageId);
     const body = viewBody(fields, null, given);
-    const view = await api(`/pages/${id(pageId)}/database/views`, { method: 'POST', body: { type: 'TABLE', config: {}, ...body } });
-    return `Added view "${view.name}".`;
+    const view = await api(`/pages/${id(pageId)}/database/views`, { method: 'POST', body: { type: 'TABLE', config: {}, ...body, ...(opensOn ? { isDefault: true } : {}) } });
+    return `Added view "${view.name}"${opensOn ? ', which the database opens on' : ''}.`;
   },
 );
 
 tool(
   'update_database_view',
-  'Change a database view (by name or id): its name, type, filters, sorts, grouping, card colours or hidden columns. What isn’t given stays as it was; a list given (filters, sorts, hide) replaces the one there. Someone with the database open sees the change when they open it again.',
+  'Change a database view (by name or id): its name, type, filters, sorts, grouping, card colours, hidden columns, or whether the database opens on it. What isn’t given stays as it was; a list given (filters, sorts, hide) replaces the one there. Someone with the database open sees the change when they open it again.',
   { pageId: z.string().describe('Page id of the database'), view: z.string().describe('The view, by name or id'), name: z.string().optional().describe('Its new name'), ...viewSchema },
-  async ({ pageId, view, ...given }) => {
+  async ({ pageId, view, opensOn, ...given }) => {
     const { db, fields } = await getDatabase(pageId);
     const found = findView(db, view);
     const { config, ...body } = viewBody(fields, found, given);
+    if (opensOn !== undefined && opensOn !== (db.defaultViewId === found.id)) body.isDefault = opensOn;
     // Only the settings that change, put onto the view's as they are when saved: a change someone
     // makes meanwhile to another one stays (a setting taken away goes as null)
     if (config) {
@@ -821,8 +824,8 @@ tool(
       if (changed.length) body.configPatch = Object.fromEntries(changed.map((key) => [key, config[key] ?? null]));
     }
     if (!Object.keys(body).length) {
-      if (config) return `View "${found.name}" was already like that.`;
-      throw new Error('Give something to change: name, type, filters, match, sorts, groupBy or hide');
+      if (config || opensOn !== undefined) return `View "${found.name}" was already like that.`;
+      throw new Error('Give something to change: name, type, filters, match, sorts, groupBy, hide or opensOn');
     }
     await api(`/database-views/${id(found.id)}`, { method: 'PATCH', body });
     return `Updated view "${body.name ?? found.name}".`;

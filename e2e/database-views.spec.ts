@@ -474,4 +474,55 @@ test.describe('database views', () => {
     await main(page).locator('.db-card-fields__option', { hasText: 'Show colours' }).locator('input').uncheck();
     await expect(value('Floor').locator('.db-multi-pill')).toHaveCount(0);
   });
+
+  test('a database opens on the view chosen for it, for everyone, until the Table is chosen again', async ({ alice: page, bob, workspaceId }) => {
+    const db = await createPage(page, workspaceId, { title: unique('Tasks'), kind: 'DATABASE' });
+    for (const [name, type] of [['Board', 'BOARD'], ['Cards', 'GALLERY']]) {
+      expect((await page.request.post(`/api/pages/${db}/database/views`, { data: { name, type, config: {} } })).status()).toBe(201);
+    }
+    const database = async () => (await page.request.get(`/api/pages/${db}/database`)).json();
+    const tab = (name: string) => main(page).locator('.db-view-tab', { hasText: name });
+    const menu = page.locator('.db-view-menu');
+    await page.goto(`/doc/${db}`);
+    await expect(tab('Table')).toHaveAttribute('aria-current', 'page');
+
+    await tab('Cards').click();
+    await main(page).getByRole('button', { name: 'Cards view options' }).click();
+    await menu.getByRole('button', { name: /Open on this view/ }).click();
+    await expect.poll(async () => (await database()).defaultViewId).toBe((await database()).views.find((v: any) => v.name === 'Cards').id);
+
+    // Opened again, it's on Cards, though the Table was the one shown last
+    await tab('Table').click();
+    await page.reload();
+    await expect(tab('Cards')).toHaveAttribute('aria-current', 'page');
+    await expect(tab('Cards')).toHaveAttribute('title', 'Cards (the database opens on this view)');
+    await bob.goto(`/doc/${db}`);
+    await expect(main(bob).locator('.db-view-tab', { hasText: 'Cards' })).toHaveAttribute('aria-current', 'page');
+    // A copy opens on its own Cards
+    const copy = (await (await page.request.post(`/api/pages/${db}/duplicate`, { data: {} })).json()).id;
+    const copied = await (await page.request.get(`/api/pages/${copy}/database`)).json();
+    expect(copied.views.find((v: any) => v.id === copied.defaultViewId)?.name).toBe('Cards');
+
+    // Back to the Table
+    await main(page).getByRole('button', { name: 'Cards view options' }).click();
+    await menu.getByRole('button', { name: /Open on the Table instead/ }).click();
+    await expect.poll(async () => (await database()).defaultViewId).toBeNull();
+    await page.reload();
+    await expect(tab('Table')).toHaveAttribute('aria-current', 'page');
+
+    // The view it opens on deleted: it opens on the Table
+    const board = (await database()).views.find((v: any) => v.name === 'Board').id;
+    expect((await page.request.patch(`/api/database-views/${board}`, { data: { isDefault: true } })).status()).toBe(200);
+    expect((await page.request.delete(`/api/database-views/${board}`)).status()).toBe(200);
+    expect((await database()).defaultViewId).toBeNull();
+    await page.reload();
+    await expect(tab('Table')).toHaveAttribute('aria-current', 'page');
+
+    // A change refused leaves it as it was; a view can be made the one it opens on
+    const cards = (await database()).views.find((v: any) => v.name === 'Cards').id;
+    expect((await page.request.patch(`/api/database-views/${cards}`, { data: { isDefault: true, configPatch: 'bad' } })).status()).toBe(400);
+    expect((await database()).defaultViewId).toBeNull();
+    const made = await (await page.request.post(`/api/pages/${db}/database/views`, { data: { name: 'Mine', isDefault: true } })).json();
+    expect((await database()).defaultViewId).toBe(made.id);
+  });
 });

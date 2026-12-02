@@ -164,7 +164,7 @@ export class DatabaseViewsService {
 
   async createDatabaseView(
     pageId: string,
-    payload: { name?: string; type?: string; icon?: string; config?: unknown; position?: Prisma.Decimal },
+    payload: { name?: string; type?: string; icon?: string; config?: unknown; position?: Prisma.Decimal; isDefault?: boolean },
     user?: { userId?: string; userName?: string }
   ) {
     const database = await this.databases.getDatabaseForPage(pageId, user, { requireWrite: true });
@@ -174,15 +174,13 @@ export class DatabaseViewsService {
     const icon = normalizeFormIcon(payload.icon) || this.DEFAULT_VIEW_ICON;
     const position = payload.position ?? (await this.nextDatabaseViewPosition(database.id));
     const config = await this.sanitizeDatabaseViewConfig(database.id, payload.config);
-    return this.prisma.databaseView.create({
-      data: {
-        databaseId: database.id,
-        name,
-        type,
-        icon,
-        config,
-        position,
-      },
+    const data = { databaseId: database.id, name, type, icon, config, position };
+    if (payload.isDefault !== true) return this.prisma.databaseView.create({ data });
+    // Made, and the database opens on it, together
+    return this.prisma.$transaction(async (tx) => {
+      const view = await tx.databaseView.create({ data });
+      await tx.database.update({ where: { id: database.id }, data: { defaultViewId: view.id } });
+      return view;
     });
   }
 
@@ -190,7 +188,8 @@ export class DatabaseViewsService {
     id: string,
     // config: all of the view's settings; configPatch: only these change (null takes one back to
     // none), onto the settings as they are when saved, so changes made meanwhile to others stay
-    payload: { name?: string; type?: string; icon?: string; config?: unknown; configPatch?: unknown; position?: Prisma.Decimal },
+    // isDefault: whether the database opens on this view (false: on the table of all its rows again)
+    payload: { name?: string; type?: string; icon?: string; config?: unknown; configPatch?: unknown; position?: Prisma.Decimal; isDefault?: boolean },
     user?: { userId?: string; userName?: string }
   ) {
     if (payload.config !== undefined && payload.configPatch !== undefined) {
@@ -207,6 +206,33 @@ export class DatabaseViewsService {
     });
     if (!database) throw new NotFoundException('Database not found');
     await this.access.requirePageAccess(database.pageId, user, { requireWrite: true });
+    // Its other changes first: one refused leaves which view the database opens on as it was
+    const updated = await this.saveViewChanges(id, view.databaseId, payload);
+    if (payload.isDefault !== undefined) await this.setOpeningView(view.databaseId, id, payload.isDefault);
+    return updated;
+  }
+
+  // Whether the database opens on this view (false: on the table of all its rows again, if it was
+  // this one: another made it meanwhile stays)
+  private async setOpeningView(databaseId: string, viewId: string, opensOn: boolean) {
+    if (!opensOn) {
+      await this.prisma.database.updateMany({ where: { id: databaseId, defaultViewId: viewId }, data: { defaultViewId: null } });
+      return;
+    }
+    try {
+      await this.prisma.database.update({ where: { id: databaseId }, data: { defaultViewId: viewId } });
+    } catch (err) {
+      // (Deleted meanwhile)
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2003') throw new NotFoundException('View not found');
+      throw err;
+    }
+  }
+
+  private async saveViewChanges(
+    id: string,
+    databaseId: string,
+    payload: { name?: string; type?: string; icon?: string; config?: unknown; configPatch?: unknown; position?: Prisma.Decimal },
+  ) {
     const updateData: Prisma.DatabaseViewUpdateInput = {};
     if (typeof payload.name === 'string') {
       updateData.name = payload.name.trim() || 'View';
@@ -221,7 +247,7 @@ export class DatabaseViewsService {
       updateData.position = payload.position;
     }
     if (payload.config !== undefined) {
-      updateData.config = await this.sanitizeDatabaseViewConfig(view.databaseId, payload.config);
+      updateData.config = await this.sanitizeDatabaseViewConfig(databaseId, payload.config);
     }
     const patch = payload.configPatch;
     if (patch === undefined) {
@@ -243,7 +269,7 @@ export class DatabaseViewsService {
         if (value === null) delete merged[key];
         else merged[key] = value;
       }
-      const config = await this.sanitizeDatabaseViewConfig(view.databaseId, merged);
+      const config = await this.sanitizeDatabaseViewConfig(databaseId, merged);
       // (Its settings compared too: two saves in the same millisecond have the same time)
       const unchanged: Prisma.DatabaseViewWhereInput = {
         id,

@@ -159,6 +159,12 @@ const filterOpen = ref(false);
 const lastLoadedSnapshot = ref(null);
 const formViews = ref([]);
 const activeViewId = ref('table');
+// The saved view the database opens on (none: the Table of all its rows), and the page whose opening
+// view has been chosen: only the first load picks it, so a reload keeps the view someone's on
+const defaultViewId = ref(null);
+let openingViewChosenFor = null;
+// Changes to it being saved: a load meanwhile doesn't put back what it was
+let openingViewSaves = 0;
 // True while the table's live document isn't connected (set from useDatabaseCollab below): editing
 // pauses, as on pages, so changes aren't silently held back.
 const connectionPaused = ref(false);
@@ -2091,6 +2097,28 @@ const renameViewFromMenu = () => {
   closeViewMenu();
   renameSavedView(view);
 };
+// Whether the database opens on this view, for everyone (choosing it again: on the Table again)
+const openingViewId = computed(() => (savedViews.value.some((view) => view.id === defaultViewId.value) ? defaultViewId.value : null));
+const toggleOpeningViewFromMenu = async () => {
+  const view = viewMenuView.value;
+  closeViewMenu();
+  if (!view || !canCreateForms.value || !hasApi.value || !activeUser.value) return;
+  const isDefault = openingViewId.value !== view.id;
+  const before = defaultViewId.value;
+  const chosen = isDefault ? view.id : null;
+  defaultViewId.value = chosen;
+  openingViewSaves += 1;
+  try {
+    await runWithSavingIndicator(() => api.updateDatabaseView(view.id, { isDefault }, { userId: activeUser.value.id, userName: activeUser.value.name }));
+  } catch (err) {
+    console.warn('Set opening view failed', err);
+    // (Unless it's been changed again since)
+    if (defaultViewId.value === chosen) defaultViewId.value = before;
+    error.value = err?.message || 'Failed to change the view the database opens on';
+  } finally {
+    openingViewSaves -= 1;
+  }
+};
 const deleteViewFromMenu = () => {
   const view = viewMenuView.value;
   closeViewMenu();
@@ -3128,6 +3156,7 @@ const deleteField = async (field) => {
 
 const loadDatabase = async () => {
   if (!props.pageId || !hasApi.value || !activeUser.value) return;
+  const loadingPageId = props.pageId;
   loading.value = true;
   error.value = null;
   fields.value = [];
@@ -3159,6 +3188,12 @@ const loadDatabase = async () => {
     savedViews.value = nextViews;
     // An embed can pin a specific saved view via the `viewId` prop.
     const pinnedViewId = props.viewId && nextViews.some((view) => view && view.id === props.viewId) ? props.viewId : '';
+    if (!openingViewSaves) defaultViewId.value = typeof res?.defaultViewId === 'string' ? res.defaultViewId : null;
+    // Opened (not an embed, which shows its own view or all rows): on the view chosen for it. (Not
+    // by a reply for the database before, come late)
+    const opening = loadingPageId === props.pageId && openingViewChosenFor !== loadingPageId;
+    if (opening) openingViewChosenFor = loadingPageId;
+    const openOnViewId = opening && !props.embedded && nextViews.some((view) => view.id === defaultViewId.value) ? defaultViewId.value : '';
     const currentViewId = activeViewId.value;
     const keepFormView = nextForms.some((form) => form && form.id === currentViewId);
     const keepSavedView = nextViews.some((view) => view && view.id === currentViewId);
@@ -3167,7 +3202,9 @@ const loadDatabase = async () => {
     const keepAuditView = currentViewId === AUDIT_VIEW_ID && canShowAudit.value;
     activeViewId.value = pinnedViewId
       ? pinnedViewId
-      : keepFormView || keepSavedView || keepFormsList || keepAuditView
+      : openOnViewId
+        ? openOnViewId
+        : keepFormView || keepSavedView || keepFormsList || keepAuditView
         ? currentViewId
         : 'table';
     // (The records as loaded: what an amendment is worked out from)
@@ -3221,6 +3258,7 @@ watch(
     closeFormMenu();
     formViews.value = [];
     activeViewId.value = 'table';
+    openingViewChosenFor = null;
     lastLoadedSnapshot.value = null;
     // Record changes held for another database's table aren't this one's
     pendingAmendments.value = new Map();
@@ -3879,7 +3917,7 @@ onBeforeUnmount(() => {
               class="db-view-tab"
               :class="{ 'db-view-tab--active': activeViewId === view.id }"
               type="button"
-              :title="view.name"
+              :title="openingViewId === view.id ? `${view.name} (the database opens on this view)` : view.name"
               :aria-current="activeViewId === view.id ? 'page' : null"
               @click="activeViewId = view.id"
               @dblclick="renameSavedView(view)"
@@ -4008,7 +4046,7 @@ onBeforeUnmount(() => {
             class="db-view-tab"
             :class="{ 'db-view-tab--active': activeViewId === view.id }"
             type="button"
-            :title="view.name"
+            :title="openingViewId === view.id ? `${view.name} (the database opens on this view)` : view.name"
             :aria-current="activeViewId === view.id ? 'page' : null"
             @click="activeViewId = view.id"
             @dblclick="renameSavedView(view)"
@@ -5327,6 +5365,13 @@ onBeforeUnmount(() => {
               <span class="block-menu__icon"><i class="bi bi-pencil" aria-hidden="true"></i></span>
               <span class="block-menu__text">
                 <span class="block-menu__title">Rename view</span>
+              </span>
+            </button>
+            <button class="block-menu__item" type="button" @click="toggleOpeningViewFromMenu">
+              <span class="block-menu__icon"><i :class="['bi', openingViewId === viewMenuView.id ? 'bi-house-dash' : 'bi-house']" aria-hidden="true"></i></span>
+              <span class="block-menu__text">
+                <span class="block-menu__title">{{ openingViewId === viewMenuView.id ? 'Open on the Table instead' : 'Open on this view' }}</span>
+                <span class="block-menu__hint">{{ openingViewId === viewMenuView.id ? 'The database opens on this view' : 'For everyone opening the database' }}</span>
               </span>
             </button>
             <button class="block-menu__item" type="button" @click="deleteViewFromMenu">

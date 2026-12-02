@@ -165,11 +165,14 @@ model Database {
   createdAt      DateTime        @default(now())
   updatedAt      DateTime        @updatedAt
   complianceMode Boolean         @default(false)
+  // The view it opens on (none: the table of all its rows)
+  defaultViewId  String?         @unique @db.Uuid
+  defaultView    DatabaseView?   @relation("DefaultView", fields: [defaultViewId], references: [id], onDelete: SetNull)
   page           Page            @relation(fields: [pageId], references: [id])
   workspace      Workspace       @relation(fields: [workspaceId], references: [id])
   fields         DatabaseField[]
   forms          DatabaseForm[]
-  views          DatabaseView[]
+  views          DatabaseView[]  @relation("DatabaseViews")
   rows           DatabaseRow[]
 
   @@index([workspaceId])
@@ -233,7 +236,8 @@ model DatabaseView {
   position   Decimal  @default(0) @db.Decimal(10, 4)
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
-  database   Database @relation(fields: [databaseId], references: [id])
+  database   Database  @relation("DatabaseViews", fields: [databaseId], references: [id])
+  defaultOf  Database? @relation("DefaultView")
 
   @@index([databaseId])
 }
