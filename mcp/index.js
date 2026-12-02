@@ -288,6 +288,9 @@ function formatView(view, fields, defaultViewId) {
   }
   if (config.sorts?.length) parts.push(`sorted by ${config.sorts.map((sort) => `${nameOf(sort.fieldId)}${sort.direction === 'desc' ? ' (descending)' : ''}`).join(', ')}`);
   if (config.groupFieldId) parts.push(`grouped by ${nameOf(config.groupFieldId)}`);
+  const groupName = (key) => (key === '__none__' ? 'No value' : key);
+  if (config.groupFieldId && config.hiddenGroups?.length) parts.push(`hiding the groups ${config.hiddenGroups.map(groupName).join(', ')}`);
+  if (config.groupFieldId && config.collapsedGroups?.length) parts.push(`groups folded up: ${config.collapsedGroups.map(groupName).join(', ')}`);
   const tinted = config.cardColorStyle === 'tint';
   if (config.cardColorFieldId) parts.push(`cards coloured by ${nameOf(config.cardColorFieldId)}${tinted ? ', tinted' : ''}`);
   else if (tinted && String(view.type).toUpperCase() === 'BOARD') parts.push('columns tinted');
@@ -337,7 +340,7 @@ function viewFilter(fields, { column, operator, value }) {
 }
 
 /** A view's type and settings as the API takes them, from those given (others left as they are). */
-function viewBody(fields, view, { name, type, filters, match, sorts, groupBy, colourBy, colourStyle, hide }) {
+function viewBody(fields, view, { name, type, filters, match, sorts, groupBy, colourBy, colourStyle, hide, hideGroups, collapseGroups }) {
   const body = {};
   if (name !== undefined) {
     if (!name.trim()) throw new Error('Give the view a name');
@@ -378,7 +381,29 @@ function viewBody(fields, view, { name, type, filters, match, sorts, groupBy, co
     if (!COLOUR_STYLES.includes(colourStyle)) throw new Error(`Not a colour style: "${colourStyle}". Styles: ${COLOUR_STYLES.join(', ')}`);
     config.cardColorStyle = colourStyle;
   }
-  if ([filters, match, sorts, hide, groupBy, colourBy, colourStyle, type].some((part) => part !== undefined)) body.config = config;
+  // A board's groups hidden or folded up, by their choice's name ("No value" for the cards without
+  // one); a new grouping starts with none
+  const found = config.groupFieldId ? fields.find((f) => f.id === config.groupFieldId) : null;
+  const groupedBy = kind === 'board' && found?.type === 'SELECT' ? found : null;
+  if (groupedBy?.id !== (view?.config?.groupFieldId ?? null) || !groupedBy) {
+    if (view?.config?.hiddenGroups?.length) config.hiddenGroups = null;
+    if (view?.config?.collapsedGroups?.length) config.collapsedGroups = null;
+  }
+  const groupKeys = (names) => {
+    if (!groupedBy) throw new Error('Only a board grouped by a select has groups: give groupBy');
+    const choices = (groupedBy.options?.choices ?? []).map(choiceValue).filter(Boolean);
+    // (A choice named "No value" is that choice: the cards without one are its namesake's only when
+    // there's no such choice)
+    return [...new Set(names.map((groupName) => {
+      const choice = choices.find((value) => sameName(value, groupName));
+      if (choice) return choice;
+      if (sameName(groupName, 'No value')) return '__none__';
+      throw new Error(`"${groupedBy.name}" has no choice "${groupName}". Its groups: ${[...choices, 'No value'].join(', ')}`);
+    }))];
+  };
+  if (hideGroups !== undefined) config.hiddenGroups = hideGroups.length ? groupKeys(hideGroups) : null;
+  if (collapseGroups !== undefined) config.collapsedGroups = collapseGroups.length ? groupKeys(collapseGroups) : null;
+  if ([filters, match, sorts, hide, groupBy, colourBy, colourStyle, type, hideGroups, collapseGroups].some((part) => part !== undefined)) body.config = config;
   return body;
 }
 
@@ -398,6 +423,8 @@ const viewSchema = {
   colourBy: z.string().nullable().optional().describe("For a board or gallery: a select or multi_select column whose choices' colours its cards take (null: none)"),
   colourStyle: z.string().optional().describe("For a board or gallery: how cards (and a board's columns, in their choice's colour) show colours: stripe (default) or tint"),
   hide: z.array(z.string()).optional().describe('Columns the view hides'),
+  hideGroups: z.array(z.string()).optional().describe('For a board: the groups (columns) it hides, by their choice\'s name, or "No value" ([] shows them all)'),
+  collapseGroups: z.array(z.string()).optional().describe('For a board: the groups (columns) shown folded up, by their choice\'s name, or "No value" ([] opens them all)'),
   opensOn: z.boolean().optional().describe('true: the database opens on this view; false: on the table of all its rows again'),
 };
 
@@ -808,7 +835,7 @@ tool(
 
 tool(
   'update_database_view',
-  'Change a database view (by name or id): its name, type, filters, sorts, grouping, card colours, hidden columns, or whether the database opens on it. What isn’t given stays as it was; a list given (filters, sorts, hide) replaces the one there. Someone with the database open sees the change when they open it again.',
+  'Change a database view (by name or id): its name, type, filters, sorts, grouping (and a board’s groups hidden or folded up), card colours, hidden columns, or whether the database opens on it. What isn’t given stays as it was; a list given (filters, sorts, hide) replaces the one there. Someone with the database open sees the change when they open it again.',
   { pageId: z.string().describe('Page id of the database'), view: z.string().describe('The view, by name or id'), name: z.string().optional().describe('Its new name'), ...viewSchema },
   async ({ pageId, view, opensOn, ...given }) => {
     const { db, fields } = await getDatabase(pageId);
@@ -825,7 +852,7 @@ tool(
     }
     if (!Object.keys(body).length) {
       if (config || opensOn !== undefined) return `View "${found.name}" was already like that.`;
-      throw new Error('Give something to change: name, type, filters, match, sorts, groupBy, hide or opensOn');
+      throw new Error('Give something to change: name, type, filters, match, sorts, groupBy, hide, hideGroups, collapseGroups or opensOn');
     }
     await api(`/database-views/${id(found.id)}`, { method: 'PATCH', body });
     return `Updated view "${body.name ?? found.name}".`;

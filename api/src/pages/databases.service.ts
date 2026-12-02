@@ -1065,7 +1065,21 @@ export class DatabasesService {
         ...(typeChanged ? {} : { was: { [field.id]: [before.get(cell.rowId)?.[field.id] ?? null, before.get(cell.rowId)?.[keptKey] ?? null] } }),
       }))
     );
+    if (renames.size && !typeChanged) await this.renameViewGroups(database.id, field.id, renames);
     return { field: updated, changed: plan.cells.length, kept: plan.keptCount };
+  }
+
+  // A column's choices renamed: the groups (a board's columns, by choice) hidden or folded up in the
+  // views grouped by it follow, two that became one kept once
+  private async renameViewGroups(databaseId: string, fieldId: string, renames: Map<string, string>) {
+    const views = await this.prisma.databaseView.findMany({ where: { databaseId }, select: { id: true, config: true } });
+    for (const view of views) {
+      const config = view.config && typeof view.config === 'object' && !Array.isArray(view.config) ? (view.config as Record<string, any>) : null;
+      if (!config || config.groupFieldId !== fieldId) continue;
+      const follow = (keys: unknown) => (Array.isArray(keys) ? [...new Set(keys.map((key) => (typeof key === 'string' ? (renames.get(key) ?? key) : key)))] : keys);
+      const next = { ...config, hiddenGroups: follow(config.hiddenGroups), collapsedGroups: follow(config.collapsedGroups) };
+      if (JSON.stringify(next) !== JSON.stringify(config)) await this.prisma.databaseView.update({ where: { id: view.id }, data: { config: next as Prisma.InputJsonValue } });
+    }
   }
 
   // A column Wikid keeps: each row's title, or one it set up (options.source)

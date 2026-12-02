@@ -399,6 +399,20 @@ describe('MCP server', () => {
     // and made a board again, grouped again
     expect((await call('update_database_view', { pageId, view: 'Board 2', type: 'board' })).isError).toBe(false);
     expect(await views()).toContain('- Board 2 (board): grouped by Status');
+    // Its groups hidden or folded up, by their choice's name (or "No value"); one it hasn't is refused
+    const grouped = await call('update_database_view', { pageId, view: 'Board 2', hideGroups: ['done', 'No value'], collapseGroups: ['To do'] });
+    expect(grouped.isError, grouped.text).toBe(false);
+    expect(await views()).toContain('- Board 2 (board): grouped by Status; hiding the groups Done, No value; groups folded up: To do');
+    const unknown = await call('update_database_view', { pageId, view: 'Board 2', hideGroups: ['Doing'] });
+    expect(unknown.isError).toBe(true);
+    expect(unknown.text).toContain('"Status" has no choice "Doing". Its groups: To do, Done, No value');
+    expect((await call('update_database_view', { pageId, view: 'Open', hideGroups: ['Done'] })).text).toContain('Only a board grouped by a select has groups');
+    // A choice renamed: its group stays hidden under its new name
+    expect((await call('update_database_column', { pageId, column: 'Status', renameChoices: { Done: 'Finished' } })).isError).toBe(false);
+    expect(await views()).toContain('- Board 2 (board): grouped by Status; hiding the groups Finished, No value; groups folded up: To do');
+    // Not grouped any more, they go
+    expect((await call('update_database_view', { pageId, view: 'Board 2', groupBy: null })).isError).toBe(false);
+    expect(await views()).toContain('- Board 2 (board)\n');
 
     // What isn't given stays as it was
     const changed = await call('update_database_view', { pageId, view: 'open', name: 'Open work', match: 'any', hide: [] });
