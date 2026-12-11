@@ -12469,22 +12469,33 @@ select.db-cell-input option,
   cursor: pointer;
 }
 
-/* Find and replace in a page (FindBar.vue): held at the top right of the page as it scrolls */
+/* Find and replace in a page (FindBar.vue): at the top right of the page's pane, placed in it by
+   the editor (findBarPlace): over the page, under the page menu and a peeked page */
 .find-bar-holder {
+  position: absolute;
+  z-index: 25;
+}
+
+/* (An editor in no pane, page history's: at its own top, held there as it scrolls) */
+.find-bar-holder--inline {
   position: sticky;
-  top: 8px;
   z-index: 40;
+  top: 8px;
   height: 0;
   display: flex;
   justify-content: flex-end;
+}
+
+.find-bar-holder--inline .find-bar {
+  width: min(420px, 100%);
+  height: max-content;
 }
 
 .find-bar {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  width: min(420px, 100%);
-  height: max-content;
+  width: 100%;
   box-sizing: border-box;
   padding: 8px;
   border: 1px solid var(--context-menu-border);

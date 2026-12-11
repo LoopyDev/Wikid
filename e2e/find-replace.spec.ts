@@ -23,6 +23,15 @@ test.describe('find and replace', () => {
     await expect(findBox(page)).toBeFocused();
     await page.keyboard.type('cat');
     await expect(count(page)).toHaveText('1 of 3');
+    // At the top right of the page's pane, just under the top bar (not down by the text)
+    const barBox = (await bar(page).boundingBox())!;
+    const topBar = (await page.locator('.topbar').first().boundingBox())!;
+    expect(barBox.y).toBeGreaterThanOrEqual(topBar.y + topBar.height);
+    expect(barBox.y).toBeLessThan(topBar.y + topBar.height + 24);
+    // (Its right edge inside the pane's scrollbar, by a gap)
+    const paneInnerRight = await page.locator('.wikid-mainframe').evaluate((el) => el.getBoundingClientRect().left + el.clientLeft + el.clientWidth);
+    expect(paneInnerRight - (barBox.x + barBox.width)).toBeGreaterThanOrEqual(8);
+    expect(paneInnerRight - (barBox.x + barBox.width)).toBeLessThan(40);
     await expect(editor(page).locator('.find-match')).toHaveCount(3);
     await expect(editor(page).locator('.find-match--current')).toHaveText('cat');
 

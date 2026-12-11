@@ -1195,7 +1195,7 @@ watch(
     const ed = editor?.value;
     if (!ed) return;
     const active = document.activeElement;
-    const typingHere = ed.isFocused || (active && active !== document.body && wrapperRef.value?.contains(active));
+    const typingHere = ed.isFocused || (active && active !== document.body && (wrapperRef.value?.contains(active) || findHolderRef.value?.contains(active)));
     if (next && typingHere && !refocusWhenEditable) {
       const wentElsewhere = (event) => {
         if (!event.target?.closest?.('.page-deleted-notice')) stopRefocus();
@@ -1874,7 +1874,7 @@ const handleFindShortcut = (event) => {
   const isReplace = IS_MAC ? event.altKey && event.code === 'KeyF' : !event.altKey && key === 'h';
   if (!isFind && !isReplace) return;
   const target = event.target instanceof Element ? event.target : null;
-  const inHere = !!target && !!wrapperRef.value?.contains(target);
+  const inHere = !!target && (!!wrapperRef.value?.contains(target) || !!findHolderRef.value?.contains(target));
   if (!inHere) {
     if (!props.findFromPage || !wrapperRef.value?.isConnected) return;
     // Not from another editor (a page at the side), a dialog or a menu's box, nor with one open
@@ -1905,6 +1905,55 @@ const openFind = () => {
     findOpen.value = true;
   }
 };
+// Where the bar goes: the top right of the pane the page scrolls in (under the top bar), as a
+// browser's own find bar sits, whatever's scrolled into view. It's put in that pane's frame (the
+// main column, the split pane, a peeked page's panel), so it stays part of it: under the page menu
+// and a peeked page, inside the peeked page's dialog. An editor in none (page history) keeps it at
+// its own top.
+const findHolderRef = ref(null);
+const findPane = shallowRef(null);
+const findBarPlace = ref({});
+const findScroller = () => wrapperRef.value?.closest?.('.page-overlay__body, .split-pane__scroll, .wikid-mainframe') || null;
+let findHost = null;
+// Measured inside the pane's scrollbar, from the inside of the frame it's placed in
+const placeFindBar = () => {
+  const frame = findHolderRef.value?.offsetParent;
+  if (!findHost || !frame) return;
+  const hostRect = findHost.getBoundingClientRect();
+  const frameRect = frame.getBoundingClientRect();
+  const hostInnerRight = hostRect.left + findHost.clientLeft + findHost.clientWidth;
+  const frameInnerRight = frameRect.left + frame.clientLeft + frame.clientWidth;
+  const gap = findHost.clientWidth < 480 ? 8 : 16;
+  findBarPlace.value = {
+    top: `${hostRect.top - frameRect.top - frame.clientTop + frame.scrollTop + 8}px`,
+    right: `${frameInnerRight - hostInnerRight + gap}px`,
+    width: `${Math.max(0, Math.min(420, findHost.clientWidth - 2 * gap))}px`,
+  };
+};
+watch(findOpen, (open, _was, onCleanup) => {
+  if (!open) {
+    findPane.value = null;
+    return;
+  }
+  findHost = findScroller();
+  findPane.value = findHost?.parentElement || null;
+  if (!findPane.value) return;
+  findBarPlace.value = { opacity: 0 };
+  nextTick(placeFindBar);
+  // The pane changing size or moving in its frame (the sidebar opened or closed, a split view, a
+  // peeked page's header growing): placed again
+  let observer = null;
+  if (typeof ResizeObserver === 'function') {
+    observer = new ResizeObserver(placeFindBar);
+    observer.observe(findHost);
+    observer.observe(findPane.value);
+  } else window.addEventListener('resize', placeFindBar);
+  onCleanup(() => {
+    observer?.disconnect();
+    window.removeEventListener('resize', placeFindBar);
+    findHost = null;
+  });
+});
 const closeFindBar = () => {
   findOpen.value = false;
 };
@@ -2257,9 +2306,11 @@ defineExpose({
       This page has content this editor can't show (from a newer version of Wikid, say), so editing it here is paused.
       <button type="button" class="editor-too-new__reload" @click="reloadPage">Reload</button>
     </div>
-    <div v-if="findOpen && editor" class="find-bar-holder">
-      <FindBar ref="findBarRef" :editor="editor" :initial-query="findStartText" @close="closeFindBar" />
-    </div>
+    <Teleport :to="findPane || 'body'" :disabled="!findPane">
+      <div v-if="findOpen && editor" ref="findHolderRef" class="find-bar-holder" :class="{ 'find-bar-holder--inline': !findPane }" :style="findPane ? findBarPlace : null">
+        <FindBar ref="findBarRef" :editor="editor" :initial-query="findStartText" @close="closeFindBar" />
+      </div>
+    </Teleport>
     <!-- (Hidden while the link editor is open, not over it; kept, not taken out: taking out its
          plugin had live editing redraw the whole page) -->
     <TextBubbleMenu v-if="editor" :class="{ 'bubble-menu--hidden': !!linkEditorState }" :editor="editor" :ai-streaming="aiStreaming" :ai-enabled="workspace.aiEnabled" @ai-action="runAiBubbleAction" @edit-link="openLinkEditor" />
