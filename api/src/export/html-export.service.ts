@@ -1185,7 +1185,7 @@ a:hover{color:var(--accent-hover);text-decoration:underline}
 /* Columns */
 .columns{display:flex;gap:16px;margin:0.75em 0}
 .column{min-width:0}
-@media(max-width:600px){.columns{flex-direction:column}}
+@media(max-width:600px){.columns{flex-direction:column}.columns>.column{flex:none!important}}
 
 /* Toggle heading */
 details.toggle-heading{margin:0.75em 0}

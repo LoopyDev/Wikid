@@ -6333,6 +6333,30 @@ button {
   background: var(--text-muted);
 }
 
+/* A page pane too narrow for columns side by side (a phone upright, a narrow split view): one
+   under the other, each the full width, in their order. Measured on the pane (the mainframe
+   container, as the editor's gutter is), so columns inside columns go with the page around them.
+   A column's width (set inline from the one dragged) is kept for when there's room. */
+@container mainframe (max-width: 600px) {
+  .tiptap-columns {
+    flex-direction: column;
+  }
+
+  .tiptap-columns > .tiptap-column {
+    flex: none !important;
+    max-width: 100% !important;
+    padding: 0;
+  }
+
+  .tiptap-columns > .tiptap-column + .tiptap-column {
+    margin-top: 12px;
+  }
+
+  .tiptap-column__resizer {
+    display: none;
+  }
+}
+
 .tiptap-toc {
   display: flex;
   flex-direction: column;

@@ -123,5 +123,51 @@ test.describe('narrow screens', () => {
     await expect.poll(() => sidebarShowing(page)).toBe(true);
     expect(await sideways()).toBe(0);
   });
+
+  test('columns sit side by side on a laptop and one under the other on a phone, keeping their widths for when there is room', async ({ alice: page, workspaceId }) => {
+    await page.setViewportSize({ width: 1400, height: 900 });
+    await openPage(page, await createPage(page, workspaceId));
+    await page.evaluate(() => {
+      const p = (text: string) => ({ type: 'paragraph', content: [{ type: 'text', text }] });
+      (document.querySelector('.ProseMirror') as any).editor.commands.setContent({ type: 'doc', content: [
+        { type: 'columns', content: [
+          // Widths as a drag leaves them, a little over 100% in all
+          { type: 'column', attrs: { width: 30.1 }, content: [p('Left')] },
+          { type: 'column', attrs: { width: 40 }, content: [p('Middle'), { type: 'columns', content: [
+            { type: 'column', content: [p('Inner one')] },
+            { type: 'column', content: [p('Inner two')] },
+          ] }] },
+          { type: 'column', attrs: { width: 30 }, content: [p('Right')] },
+        ] },
+      ] });
+    });
+    const columns = editor(page).locator(':scope > [data-type="columns"] > [data-type="column"]');
+    const inner = editor(page).locator('[data-type="column"] [data-type="column"]');
+    const innerSideBySide = () => inner.evaluateAll((els) => els[0].getBoundingClientRect().y === els[1].getBoundingClientRect().y);
+    const boxes = () => columns.evaluateAll((els) => els.map((el) => { const r = el.getBoundingClientRect(); return { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width) }; }));
+    const resizers = editor(page).locator('.tiptap-column__resizer');
+
+    // Side by side: one row, the middle the widest, and the columns inside it side by side too
+    await expect.poll(async () => new Set((await boxes()).map((b) => b.y)).size).toBe(1);
+    let [left, middle] = await boxes();
+    expect(middle.w).toBeGreaterThan(left.w);
+    expect(await innerSideBySide()).toBe(true);
+    await expect(resizers.first()).toBeVisible();
+
+    // A phone: one under the other, in order, each the editor's width; no resizing, and nothing off the side
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect.poll(async () => { const b = await boxes(); return b[0].y < b[1].y && b[1].y < b[2].y; }).toBe(true);
+    const width = Math.round((await editor(page).locator(':scope > [data-type="columns"]').boundingBox())!.width);
+    for (const box of await boxes()) expect(Math.abs(box.w - width)).toBeLessThanOrEqual(1);
+    await expect(resizers.first()).toBeHidden();
+    expect(await innerSideBySide()).toBe(false);
+    expect(await fitsWidth(page)).toBe(true);
+
+    // Wide again: back side by side, the widths as they were
+    await page.setViewportSize({ width: 1400, height: 900 });
+    await expect.poll(async () => new Set((await boxes()).map((b) => b.y)).size).toBe(1);
+    [left, middle] = await boxes();
+    expect(middle.w).toBeGreaterThan(left.w);
+  });
 });
 
