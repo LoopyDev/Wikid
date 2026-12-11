@@ -34,6 +34,7 @@ import { pageLinkTarget } from '../utils/editorLinks';
 import { privateLinksKey } from '../tiptap/linkEditor';
 import { mentionLabel, mentionContent } from '../tiptap/pageMentionLabel';
 import LinkEditor from './LinkEditor.vue';
+import FindBar from './FindBar.vue';
 import { useBlockHandles } from '../composables/useBlockHandles';
 import { useSyncedBlocks } from '../composables/useSyncedBlocks';
 import { useSaveStatus } from '../composables/useSaveStatus';
@@ -61,6 +62,12 @@ const props = defineProps({
     default: null,
   },
   readonly: {
+    type: Boolean,
+    default: false,
+  },
+  // Ctrl/⌘+F opens this editor's find bar from anywhere outside another editor (the page open in
+  // the main frame); otherwise only from inside it
+  findFromPage: {
     type: Boolean,
     default: false,
   },
@@ -1849,6 +1856,59 @@ const handleDocumentEscape = (event) => {
   event.preventDefault();
   closeTuneMenu();
 };
+// Find and replace (FindBar.vue): Ctrl+F (⌘F on a Mac) in this editor (or, for the main page,
+// anywhere outside another editor or a dialog); Ctrl+H (⌥⌘F on a Mac) opens it at Replace. Pressed
+// again, back to its Find box, with any words chosen in the page. (On a Mac, Ctrl+F is left to move
+// the cursor on, as it does in any text.)
+const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || '');
+const findOpen = ref(false);
+const findBarRef = ref(null);
+const findStartText = ref('');
+const handleFindShortcut = (event) => {
+  const ed = editor.value;
+  if (!ed || ed.isDestroyed || event.defaultPrevented || typeof event.key !== 'string') return;
+  const key = event.key.toLowerCase();
+  const mod = IS_MAC ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
+  if (!mod || event.shiftKey) return;
+  const isFind = !event.altKey && key === 'f';
+  const isReplace = IS_MAC ? event.altKey && event.code === 'KeyF' : !event.altKey && key === 'h';
+  if (!isFind && !isReplace) return;
+  const target = event.target instanceof Element ? event.target : null;
+  const inHere = !!target && !!wrapperRef.value?.contains(target);
+  if (!inHere) {
+    if (!props.findFromPage || !wrapperRef.value?.isConnected) return;
+    // Not from another editor (a page at the side), a dialog or a menu's box, nor with one open
+    // over the page (a click on its padding leaves the key with the page itself)
+    if (target?.closest('.tiptap-wrapper, [role="dialog"], .modal, .page-overlay, .split-pane')) return;
+    if (document.querySelector('[aria-modal="true"], .page-overlay, .modal-backdrop')) return;
+  }
+  event.preventDefault();
+  // Words chosen in the page itself (not a box in it, like a database cell's)
+  const inPage = inHere && ed.view.hasFocus() && ed.view.dom.contains(target) && !target?.closest('input, textarea, [contenteditable="false"]');
+  const { from, to, empty } = ed.state.selection;
+  const chosen = !empty && inPage ? ed.state.doc.textBetween(from, to, ' ').trim() : '';
+  const text = chosen && !chosen.includes('\n') && chosen.length <= 200 ? chosen : '';
+  if (findOpen.value) {
+    findBarRef.value?.focus({ replace: isReplace, text });
+    return;
+  }
+  findStartText.value = text;
+  findOpen.value = true;
+  if (isReplace) nextTick(() => findBarRef.value?.focus({ replace: true }));
+};
+// From the page's menu (on a phone, say, with no ⌘F)
+const openFind = () => {
+  if (!editor.value || editor.value.isDestroyed) return;
+  if (findOpen.value) findBarRef.value?.focus();
+  else {
+    findStartText.value = '';
+    findOpen.value = true;
+  }
+};
+const closeFindBar = () => {
+  findOpen.value = false;
+};
+
 // Ctrl/Cmd+/ in the page: the block menu for the block the cursor is in
 let tuneMenuFromKeyboard = false;
 const openTuneMenuForCursor = () => {
@@ -2098,6 +2158,7 @@ onMounted(() => {
   window.addEventListener('beforeunload', warnBeforeLeavingUnsaved);
   document.addEventListener('mousedown', handleOutsideClick);
   document.addEventListener('keydown', handleDocumentEscape);
+  document.addEventListener('keydown', handleFindShortcut);
   document.addEventListener('dragstart', handleGlobalDragStart);
   document.addEventListener('dragend', handleGlobalDragEnd);
   document.addEventListener('mousemove', handleHoverMove);
@@ -2137,6 +2198,7 @@ onBeforeUnmount(() => {
   clearSavedDelay();
   document.removeEventListener('mousedown', handleOutsideClick);
   document.removeEventListener('keydown', handleDocumentEscape);
+  document.removeEventListener('keydown', handleFindShortcut);
   document.removeEventListener('dragstart', handleGlobalDragStart);
   document.removeEventListener('dragend', handleGlobalDragEnd);
   document.removeEventListener('mousemove', handleHoverMove);
@@ -2165,6 +2227,7 @@ const replaceContent = (doc) => {
 
 defineExpose({
   replaceContent,
+  openFind,
   focusStart,
   collabDoc,
   collabProvider,
@@ -2193,6 +2256,9 @@ defineExpose({
     <div v-if="contentTooNew" class="editor-too-new" role="alert">
       This page has content this editor can't show (from a newer version of Wikid, say), so editing it here is paused.
       <button type="button" class="editor-too-new__reload" @click="reloadPage">Reload</button>
+    </div>
+    <div v-if="findOpen && editor" class="find-bar-holder">
+      <FindBar ref="findBarRef" :editor="editor" :initial-query="findStartText" @close="closeFindBar" />
     </div>
     <!-- (Hidden while the link editor is open, not over it; kept, not taken out: taking out its
          plugin had live editing redraw the whole page) -->

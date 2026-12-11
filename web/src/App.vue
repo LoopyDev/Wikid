@@ -2623,9 +2623,11 @@ if (typeof window !== 'undefined') {
           :ai-panel-open="showAiPanel"
           :show-workspace-name="!splitPageId && !isPhone && !(breadcrumbs.length && breadcrumbs[0]?.title === '…')"
           :show-history="!splitPageId && isDocLayout && !isSetupPage"
+          :show-find="isDocLayout && !isSetupPage && !!activePageId"
           :show-save-as-template="!splitPageId && isDocLayout && !isSetupPage && !workspace.currentPage?.isTemplate"
           @export="openExportModal"
           @history="openPageHistory"
+          @find="tiptapEditorRef?.openFind()"
           @save-as-template="openSaveAsTemplate"
           @toggle-full-width="setFullWidthPreference"
           @toggle-sidebar="showSidebar"
@@ -2913,6 +2915,7 @@ if (typeof window !== 'undefined') {
                   <TiptapEditor
                     ref="tiptapEditorRef"
                     v-if="activePageId"
+                    find-from-page
                     :key="`${activePageId || 'no-page'}-${editorCollab?.docName || 'local'}`"
                     :doc="doc"
                     :seed-doc="setupSeedDoc"
