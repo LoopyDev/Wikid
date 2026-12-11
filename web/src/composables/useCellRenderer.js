@@ -1,4 +1,4 @@
-import { h } from 'vue';
+import { defineComponent, h } from 'vue';
 import PageIcon from '../components/PageIcon.vue';
 import { AUTO_SIZE_MULTI_MEMBERS_PLACEHOLDER, AUTO_SIZE_MULTI_PLACEHOLDER, AUTO_SIZE_RELATION_MULTI_PLACEHOLDER, AUTO_SIZE_RELATION_PLACEHOLDER, AUTO_SIZE_SELECT_PLACEHOLDER } from '../utils/database/columnLayout';
 import { formatDateTime } from '../utils/date-format';
@@ -15,6 +15,19 @@ import { linkHref } from '../utils/database/links';
 export function useCellRenderer({ choiceColorForValue, getChoiceLabel, isReadonly, markCellFocus, markCellBlur, openMultiSelectMenu, isChoiceMenuOpen, getCellPresence, cellEditor, caretLeftForCell, openAssetTagPreview, rowPageId, getRowPageTitle, openRowPageOverlay, pageMap, workspace, resolveRowPage, ensureRowPage, applyLocalPageTitleUpdate, schedulePageTitleUpdate, tableWrapRef, pendingEnsureRowPages, scheduleSortRefresh, handleCaretNavigate, handleCaretMouse, markCellTyping, updateCell, setCellInputRef, resolveRowLastEdited, relationOptionsByPageId, relationOptionsLoading, loadRelationOptions, relationOptionsForPage, relationOptionsLoadingForPage, relationOptionsErrorForPage, getFieldChoices, linkedRowsFor, getRelationLabel, getRelationColor, openRelatedRow }) {
   // Numbers being typed that aren't numbers yet, by "rowId:fieldId" (see the NUMBER cell below)
   const unfinishedNumbers = new Map();
+  // A row page's icon in its Name cell: a component of its own, so the workspace's pages changing
+  // redraws the icon, not the cell (that would remake the name's box, dropping the cursor from it)
+  const RowPageIcon = defineComponent({
+    name: 'RowPageIcon',
+    props: { row: { type: Object, required: true } },
+    setup: (props) => () => {
+      const pageId = rowPageId(props.row);
+      const page = pageId ? pageMap.value.get(pageId) : null;
+      // (The page's own, taken away too: the row's copy only until its page is known)
+      const icon = page ? page.icon || null : props.row.icon || null;
+      return h(PageIcon, { class: 'db-page-input__icon', icon, fallback: '📄', 'aria-hidden': 'true' });
+    },
+  });
   const renderMultiSelectCell = (row, field) => {
     const values = getMultiSelectValues(row, field);
     const placeholder =
@@ -283,7 +296,7 @@ export function useCellRenderer({ choiceColorForValue, getChoiceLabel, isReadonl
               disabled: !pageId && (isReadonly.value || isFieldReadOnly(field)),
               onClick: handleOpen,
             },
-            [h(PageIcon, { class: 'db-page-input__icon', icon: row.icon ?? null, fallback: '📄', 'aria-hidden': 'true' })]
+            [h(RowPageIcon, { row })]
           ),
           h('input', {
             class: 'db-cell-input db-page-input__field',
@@ -470,7 +483,7 @@ export function useCellRenderer({ choiceColorForValue, getChoiceLabel, isReadonl
         h(
           'select',
           {
-            class: 'db-cell-input',
+            class: ['db-cell-input', kept !== undefined ? 'db-cell-input--under-kept' : ''],
             value: valueForField(row, field),
             disabled: cellDisabled,
             // In its choice's colour, as a multi-select's pills are

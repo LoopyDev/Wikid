@@ -20,7 +20,10 @@ export function useSavedViews({ props, workspace, fields, fieldById, activeViewI
     const type = normalizeViewType(view.type);
     const rawName = typeof view.name === 'string' ? view.name.trim() : '';
     const name = rawName || 'View';
-    const icon = typeof view.icon === 'string' && view.icon.trim() ? view.icon.trim() : DEFAULT_VIEW_ICONS[type];
+    // Its own icon, or its type's. (Every view used to be saved with the table's: on a board, gallery
+    // or list that's taken as none chosen)
+    const chosen = typeof view.icon === 'string' ? view.icon.trim() : '';
+    const icon = chosen && !(chosen === DEFAULT_VIEW_ICONS.TABLE && type !== 'TABLE') ? chosen : DEFAULT_VIEW_ICONS[type];
     return { id, name, type, icon, config: normalizeViewConfig(view.config) };
   };
   // NOTE: toComparableDate / matchesFilterRule / viewFilteredRows / viewSorting
@@ -106,7 +109,13 @@ export function useSavedViews({ props, workspace, fields, fieldById, activeViewI
   const createSavedView = async (type = 'TABLE') => {
     if (!canCreateForms.value) return;
     const viewType = normalizeViewType(type);
-    const defaultName = `${VIEW_TYPE_LABELS[viewType]} ${savedViews.value.length + 1}`;
+    // Named for its type, the first a plain "Board", then "Board 2" (the first table view was "Table
+    // 4" when three other views came before it); never a name one has already
+    const label = VIEW_TYPE_LABELS[viewType];
+    // (The Table of all rows is there already, so a first table view is "Table 2")
+    const taken = new Set([...savedViews.value.map((view) => view.name.trim().toLowerCase()), 'table']);
+    let defaultName = label;
+    for (let n = 2; taken.has(defaultName.toLowerCase()); n += 1) defaultName = `${label} ${n}`;
     closeFormMenu();
     if (!hasApi.value || !activeUser.value) return;
     const config = {};

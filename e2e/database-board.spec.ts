@@ -48,13 +48,14 @@ test.describe('board view', () => {
     await expect(groupBy).toBeVisible();
     await expect(main(page).getByLabel('Colour cards by')).toBeVisible();
     await expect(main(page).getByLabel('Colour style')).toBeVisible();
+    // ...and they work from there. (Grouped by Status, the cards leave it out: their column says it)
     const statusOnCard = main(page).locator('.db-board__card-field', { hasText: 'To do' });
+    await expect(statusOnCard).toHaveCount(0);
+    await groupBy.selectOption('None');
+    await expect(column(page, 'To do')).toHaveCount(0);
     await expect(statusOnCard).toHaveCount(1);
     await main(page).locator('.db-view-options .db-card-fields__option', { hasText: 'Status' }).locator('input').uncheck();
     await expect(statusOnCard).toHaveCount(0);
-    // ...and they work from there
-    await groupBy.selectOption('None');
-    await expect(column(page, 'To do')).toHaveCount(0);
     const view = async () => (await (await page.request.get(`/api/pages/${id}/database`)).json()).views[0];
     await expect.poll(async () => (await view()).config.groupFieldId ?? null).toBe(null);
   });
@@ -154,6 +155,26 @@ test.describe('board view', () => {
     await notice.getByRole('button', { name: 'Undo' }).click();
     await expect(column(page, 'To do').locator('.db-board__card-title')).toHaveText(['Write']);
     await expect.poll(() => statusOf('Write')).toBe('To do');
+    await expect(notice).toHaveCount(0);
+  });
+
+  test('several moved out of sight one after another: one notice, whose Undo puts them all back', async ({ alice: page, workspaceId }) => {
+    const { statusOf } = await boardWith(page, workspaceId, [['Write', 'To do'], ['Test', 'Doing'], ['Plan', 'To do']], { hide: 'Done' });
+    await card(page, 'Write').locator('.db-board__card').dragTo(column(page, 'Done'));
+    await card(page, 'Test').locator('.db-board__card').dragTo(column(page, 'Done'));
+    const notice = main(page).getByRole('status');
+    await expect(notice).toContainText("“Write” and 1 more moved where this view doesn't show them");
+    await expect.poll(() => statusOf('Test')).toBe('Done');
+
+    await notice.getByRole('button', { name: 'Undo' }).click();
+    await expect.poll(() => statusOf('Write')).toBe('To do');
+    await expect.poll(() => statusOf('Test')).toBe('Doing');
+    await expect(notice).toHaveCount(0);
+
+    // A move that stays in sight ends the notice (it was about the board as it was)
+    await card(page, 'Write').locator('.db-board__card').dragTo(column(page, 'Done'));
+    await expect(notice).toContainText('“Write” moved to Done');
+    await card(page, 'Plan').locator('.db-board__card').dragTo(column(page, 'Doing'));
     await expect(notice).toHaveCount(0);
   });
 

@@ -2835,6 +2835,12 @@ button {
   display: none;
 }
 
+/* A select whose choice was removed: the kept value shows in its place, not over "Select…" (the
+   select's own text, hidden until it's opened to pick a choice) */
+.db-cell--kept:not(:focus-within) .db-cell-input--under-kept {
+  color: transparent;
+}
+
 .db-row {
   position: relative;
 }

@@ -12,7 +12,7 @@ test.describe('database views', () => {
 
     await main(page).getByRole('button', { name: 'Create form view' }).click();
     await page.locator('.block-menu__item', { hasText: 'Filter & sort rows' }).click();
-    await expect.poll(async () => (await views()).map((v: any) => v.name)).toEqual(['Table 1']);
+    await expect.poll(async () => (await views()).map((v: any) => v.name)).toEqual(['Table 2']);
 
     // Filter: Name is Banana.
     await main(page).getByRole('button', { name: 'Filter', exact: true }).click();
@@ -122,6 +122,10 @@ test.describe('database views', () => {
     await page.locator('.db-add-column-menu .block-menu__item', { hasText: 'Text' }).click();
     await expect(main(page).locator('thead th')).toHaveCount(4);
     expect((await page.request.post(`/api/pages/${projects}/database/views`, { data: { name: 'Cards', type: 'GALLERY', config: {} } })).status()).toBe(201);
+    // (Something in Notes: a card leaves out a field with nothing in it)
+    const { fields: projectFields, rows: projectRows } = await (await page.request.get(`/api/pages/${projects}/database`)).json();
+    const notesId = projectFields.find((f: any) => f.name === 'Notes').id;
+    expect((await page.request.patch(`/api/database-rows/${projectRows[0].id}`, { data: { cells: { [notesId]: 'Launch in May' } } })).status()).toBe(200);
     await page.reload();
     await main(page).getByRole('button', { name: 'Cards' }).click();
     await openViewOptions(page);
@@ -207,7 +211,7 @@ test.describe('database views', () => {
       (document.querySelector('.ProseMirror') as any).editor.chain().focus('end').insertContent({ type: 'databaseView', attrs: { pageId } }).run();
     }, db);
     const block = page.locator('.ce-database-view');
-    await block.locator('.ce-database-view__view-select').selectOption({ label: 'List 1' });
+    await block.locator('.ce-database-view__view-select').selectOption({ label: 'List' });
     await expect(block.locator('.db-list__row .db-list__name')).toHaveText(['Dune', 'Emma']);
     await expect(block.locator('.db-list__row .db-list__property')).toHaveText(['Re-read', 'Next']);
   });
@@ -218,7 +222,7 @@ test.describe('database views', () => {
     const views = async () => ((await (await page.request.get(`/api/pages/${id}/database`)).json()).views ?? []).map((v: any) => v.name);
     await main(page).getByRole('button', { name: 'Create form view' }).click();
     await page.locator('.block-menu__item', { hasText: 'Filter & sort rows' }).click();
-    await expect.poll(views).toEqual(['Table 1']);
+    await expect.poll(views).toEqual(['Table 2']);
 
     // Not in the filter menu any more
     await main(page).getByRole('button', { name: 'Filter', exact: true }).click();
@@ -230,7 +234,7 @@ test.describe('database views', () => {
     // The view's ⋯ renames it
     const menu = page.locator('.db-view-menu');
     page.once('dialog', (dialog) => dialog.accept('Open tasks'));
-    await main(page).getByRole('button', { name: 'Table 1 view options' }).click();
+    await main(page).getByRole('button', { name: 'Table 2 view options' }).click();
     await menu.getByRole('button', { name: 'Rename view' }).click();
     await expect(main(page).locator('.db-view-tab', { hasText: 'Open tasks' })).toBeVisible();
     await expect.poll(views).toEqual(['Open tasks']);

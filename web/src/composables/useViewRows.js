@@ -1,5 +1,6 @@
 import { computed } from 'vue';
-import { isPageField, normalizeFieldOptions } from '../utils/database/fieldOptions';
+import { isLastEditedField, isPageField, normalizeFieldOptions } from '../utils/database/fieldOptions';
+import { formatDateTime, formatDayValue } from '../utils/date-format';
 import { getMultiSelectValues, isEmptyDisplay, isTicked, stringifyValue, valueForField } from '../utils/database/cellValues';
 import { LIST_OPERATORS, ruleHasValue, toComparableDate, valueForOperator } from '../utils/database/views';
 
@@ -197,10 +198,22 @@ export function useViewRows({ fields, fieldById, tableRows, activeSavedView, isB
     const text = Array.isArray(value) ? value.join(', ') : stringifyValue(value);
     return text || 'Untitled';
   };
+  // A value as a card (board, gallery, list) shows it: a ticked box as ✓ (an unticked one as
+  // nothing), a date as the date box shows one, last edited with its time
   const galleryCardValue = (row, field) => {
+    if (field.type === 'CHECKBOX') return isTicked(valueForField(row, field)) ? '✓' : '';
+    if (isLastEditedField(field)) return formatDateTime(displayValueForField(row, field));
+    if (field.type === 'DATE') return formatDayValue(valueForField(row, field));
     const value = displayValueForField(row, field);
     return Array.isArray(value) ? value.join(', ') : stringifyValue(value);
   };
+  // The columns a card shows for this row: those with something in them, and on a board not the one
+  // it's grouped by (its column says that already)
+  const cardFieldsFor = (row) =>
+    cardBodyFields.value.filter((field) => {
+      if (isBoardView.value && field.id === boardGroupField.value?.id) return false;
+      return galleryCardValue(row, field) !== '';
+    });
   const openRowCard = async (row) => {
     const existingId = rowPageId(row);
     if (existingId) {
@@ -213,5 +226,5 @@ export function useViewRows({ fields, fieldById, tableRows, activeSavedView, isB
     if (targetPage && typeof openRowPageOverlay === 'function') openRowPageOverlay(targetPage);
   };
 
-  return { shownBoardColumns, hiddenGroupSet, isGroupCollapsed, viewFilteredRows, viewSorting, shownRows, boardGroupField, boardColumns, cardBodyFields, cardFieldCandidates, galleryCardField, galleryCardValue, openRowCard, rowTitle };
+  return { shownBoardColumns, hiddenGroupSet, isGroupCollapsed, viewFilteredRows, viewSorting, shownRows, boardGroupField, boardColumns, cardBodyFields, cardFieldCandidates, galleryCardField, galleryCardValue, cardFieldsFor, openRowCard, rowTitle };
 }
