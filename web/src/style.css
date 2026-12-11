@@ -12468,3 +12468,129 @@ select.db-cell-input option,
   background: transparent;
   cursor: pointer;
 }
+
+/* Find and replace in a page (FindBar.vue): held at the top right of the page as it scrolls */
+.find-bar-holder {
+  position: sticky;
+  top: 8px;
+  z-index: 40;
+  height: 0;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.find-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: min(420px, 100%);
+  height: max-content;
+  box-sizing: border-box;
+  padding: 8px;
+  border: 1px solid var(--context-menu-border);
+  border-radius: 10px;
+  background: var(--context-menu-bg);
+  color: var(--context-menu-text);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+}
+
+.find-bar__row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.find-bar__input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 30px;
+  box-sizing: border-box;
+  padding: 0 8px;
+  border: 1px solid var(--surface-border);
+  border-radius: 6px;
+  background: var(--content-bg);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 0.875rem;
+}
+
+.find-bar__input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.find-bar__count {
+  flex: none;
+  min-width: 64px;
+  text-align: right;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.find-bar__btn,
+.find-bar__action {
+  flex: none;
+  height: 30px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 0.8125rem;
+  cursor: pointer;
+}
+
+.find-bar__btn {
+  width: 30px;
+  padding: 0;
+}
+
+.find-bar__action {
+  padding: 0 10px;
+  border: 1px solid var(--surface-border);
+}
+
+.find-bar__btn:hover:not(:disabled),
+.find-bar__action:hover:not(:disabled) {
+  background: var(--hover-bg);
+}
+
+.find-bar__btn:disabled,
+.find-bar__action:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.find-bar__btn--on {
+  background: var(--accent-subtle);
+  color: var(--accent);
+}
+
+.find-bar__btn:focus-visible,
+.find-bar__action:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.find-bar__spacer {
+  flex: none;
+  width: 30px;
+}
+
+.find-bar__message {
+  margin: 0;
+  padding-left: 34px;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+.find-match {
+  background: rgba(250, 204, 21, 0.3);
+  border-radius: 2px;
+}
+
+.find-match--current {
+  background: rgba(250, 204, 21, 0.75);
+  color: #111;
+}

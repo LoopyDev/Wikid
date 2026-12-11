@@ -55,6 +55,7 @@ import { ListJoin } from './listJoin';
 import { ColumnCleanupExtension, ColumnInputGuardExtension } from './columnGuards';
 import { createInputSelectionGuardExtension } from './inputSelectionGuard';
 import { KeyboardWayOut } from './keyboardWayOut';
+import { FindReplace } from './findReplace';
 import { createSyncedMirrorExtension } from './syncedBlocks';
 import { codeBlockLanguages } from './editorMenuOptions';
 
@@ -277,5 +278,6 @@ export function createEditorExtensions({
       AiSuggestionExtension,
       Extension.create({ name: 'bullet-depth', addProseMirrorPlugins: () => [createBulletDepthPlugin()] }),
       KeyboardWayOut.configure({ focusTitle, openBlockMenu, closeMenus }),
+      FindReplace.configure({ isSyncedLocked }),
   ];
 }

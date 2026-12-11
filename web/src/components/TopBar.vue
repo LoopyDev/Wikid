@@ -55,13 +55,17 @@ const props = defineProps({
     type: Boolean,
     default: false,
   },
+  showFind: {
+    type: Boolean,
+    default: false,
+  },
   showSaveAsTemplate: {
     type: Boolean,
     default: false,
   },
 });
 
-const emit = defineEmits(['export', 'history', 'save-as-template', 'navigate', 'toggle-full-width', 'toggle-sidebar', 'preview-sidebar', 'menu-open', 'toggle-ai']);
+const emit = defineEmits(['export', 'history', 'find', 'save-as-template', 'navigate', 'toggle-full-width', 'toggle-sidebar', 'preview-sidebar', 'menu-open', 'toggle-ai']);
 
 const menuOpen = ref(false);
 const menuRef = ref(null);
@@ -82,6 +86,10 @@ const toggleMenu = () => {
 const handleExport = () => {
   emit('export');
   closeMenu();
+};
+const handleFind = () => {
+  closeMenu();
+  emit('find');
 };
 const handleHistory = () => {
   emit('history');
@@ -258,6 +266,7 @@ onBeforeUnmount(() => {
           </svg>
         </button>
         <div v-if="menuOpen" ref="menuRef" class="context-menu topbar-menu__dropdown" @click.stop>
+          <button v-if="showFind" class="context-menu__item" type="button" @click="handleFind">Find in page</button>
           <button class="context-menu__item" type="button" @click="handleExport">Export</button>
           <button v-if="showHistory" class="context-menu__item" type="button" @click="handleHistory">Page history</button>
           <button v-if="showSaveAsTemplate" class="context-menu__item" type="button" @click="handleSaveAsTemplate">Save as template…</button>
