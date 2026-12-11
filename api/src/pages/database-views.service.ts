@@ -15,7 +15,12 @@ export class DatabaseViewsService {
     private readonly databases: DatabasesService,
   ) {}
 
-  private readonly DEFAULT_VIEW_ICON = 'icon:table';
+  // A view's icon unless it's given one: its type's (a board's a kanban, not every view a table)
+  private readonly DEFAULT_VIEW_ICONS: Record<string, string> = { TABLE: 'icon:table', GALLERY: 'icon:grid-3x3-gap', BOARD: 'icon:kanban', LIST: 'icon:list-ul' };
+  private defaultViewIcon(type: string) {
+    return this.DEFAULT_VIEW_ICONS[type] ?? this.DEFAULT_VIEW_ICONS.TABLE;
+  }
+
   private readonly VIEW_TYPES = ['TABLE', 'GALLERY', 'BOARD', 'LIST'];
   private readonly VIEW_FILTER_OPERATORS = [
     'is',
@@ -179,7 +184,7 @@ export class DatabaseViewsService {
     const rawName = typeof payload.name === 'string' ? payload.name.trim() : '';
     const name = rawName || 'View';
     const type = this.normalizeViewType(payload.type);
-    const icon = normalizeFormIcon(payload.icon) || this.DEFAULT_VIEW_ICON;
+    const icon = normalizeFormIcon(payload.icon) || this.defaultViewIcon(type);
     const position = payload.position ?? (await this.nextDatabaseViewPosition(database.id));
     const config = await this.sanitizeDatabaseViewConfig(database.id, payload.config);
     const data = { databaseId: database.id, name, type, icon, config, position };
@@ -205,7 +210,7 @@ export class DatabaseViewsService {
     }
     const view = await this.prisma.databaseView.findUnique({
       where: { id },
-      select: { id: true, databaseId: true },
+      select: { id: true, databaseId: true, type: true, icon: true },
     });
     if (!view) throw new NotFoundException('View not found');
     const database = await this.prisma.database.findUnique({
@@ -215,7 +220,7 @@ export class DatabaseViewsService {
     if (!database) throw new NotFoundException('Database not found');
     await this.access.requirePageAccess(database.pageId, user, { requireWrite: true });
     // Its other changes first: one refused leaves which view the database opens on as it was
-    const updated = await this.saveViewChanges(id, view.databaseId, payload);
+    const updated = await this.saveViewChanges(id, view, payload);
     if (payload.isDefault !== undefined) await this.setOpeningView(view.databaseId, id, payload.isDefault);
     return updated;
   }
@@ -238,7 +243,7 @@ export class DatabaseViewsService {
 
   private async saveViewChanges(
     id: string,
-    databaseId: string,
+    { databaseId, type: currentType, icon: currentIcon }: { databaseId: string; type: string; icon: string | null },
     payload: { name?: string; type?: string; icon?: string; config?: unknown; configPatch?: unknown; position?: Prisma.Decimal },
   ) {
     const updateData: Prisma.DatabaseViewUpdateInput = {};
@@ -247,9 +252,14 @@ export class DatabaseViewsService {
     }
     if (payload.type !== undefined) {
       updateData.type = this.normalizeViewType(payload.type);
+      // Its new type's icon comes with it, if it had its old type's (or the table's, as every view
+      // was given): not one chosen for it
+      if (payload.icon === undefined && (!currentIcon || currentIcon === this.defaultViewIcon(currentType) || currentIcon === this.defaultViewIcon('TABLE'))) {
+        updateData.icon = this.defaultViewIcon(updateData.type);
+      }
     }
     if (payload.icon !== undefined) {
-      updateData.icon = normalizeFormIcon(payload.icon) || this.DEFAULT_VIEW_ICON;
+      updateData.icon = normalizeFormIcon(payload.icon) || this.defaultViewIcon(typeof updateData.type === 'string' ? updateData.type : currentType);
     }
     if (payload.position !== undefined) {
       updateData.position = payload.position;

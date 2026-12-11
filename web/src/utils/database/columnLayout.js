@@ -4,8 +4,11 @@ export const COLUMN_DEFAULT_SIZE = 180;
 
 export const COLUMN_MIN_SIZE = 120;
 
-// The first column starts with a row's checkbox and menu handle (48 px), so it needs more room
-export const FIRST_COLUMN_MIN_SIZE = COLUMN_MIN_SIZE + 22;
+// The first column starts with a row's checkbox and menu handle (48 px), and its name has the row
+// page's icon (30 px) before it and an Open button (56 px) over its end while pointed at: so it
+// needs room for those and some of the name, or a short name couldn't be clicked into (the click
+// landed on Open)
+export const FIRST_COLUMN_MIN_SIZE = 200;
 
 export const COLUMN_MAX_SIZE = 1220;
 

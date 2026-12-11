@@ -774,7 +774,8 @@ const resizedColumnIds = new Set();
 const widenColumnsToFit = () => {
   const fitted = getAutoColumnSizing(fields.value, rows.value);
   const wider = Object.entries(fitted).filter(
-    ([id, size]) => !resizedColumnIds.has(id) && size > (columnSizing.value[id] ?? COLUMN_DEFAULT_SIZE)
+    // (Against the width it's shown at: the Name column is never under its minimum, wider than the default)
+    ([id, size]) => !resizedColumnIds.has(id) && size > getColumnSizeForField(id)
   );
   if (wider.length) columnSizing.value = { ...columnSizing.value, ...Object.fromEntries(wider) };
 };
@@ -2286,7 +2287,7 @@ const tableRows = computed(() => {
   });
 });
 
-const { shownBoardColumns, hiddenGroupSet, isGroupCollapsed, viewFilteredRows, viewSorting, shownRows, boardGroupField, boardColumns, cardBodyFields, cardFieldCandidates, galleryCardField, galleryCardValue, openRowCard, rowTitle } = useViewRows({ fields, fieldById, tableRows, activeSavedView, isBoardView, hiddenFieldIdSet, displayValueForField, getChoiceLabel, rowPageId, openRowPageOverlay, ensureRowPage, isReadonly, workspace, sortedRows: () => table.getRowModel().rows.map((row) => row.original) });
+const { shownBoardColumns, hiddenGroupSet, isGroupCollapsed, viewFilteredRows, viewSorting, shownRows, boardGroupField, boardColumns, cardBodyFields, cardFieldCandidates, galleryCardField, galleryCardValue, cardFieldsFor, openRowCard, rowTitle } = useViewRows({ fields, fieldById, tableRows, activeSavedView, isBoardView, hiddenFieldIdSet, displayValueForField, getChoiceLabel, rowPageId, openRowPageOverlay, ensureRowPage, isReadonly, workspace, sortedRows: () => table.getRowModel().rows.map((row) => row.original) });
 
 // Board: a card dragged to another column, or moved with its "Move to" list (by keyboard, or on a
 // phone where dragging fights scrolling), takes that column's choice. A card moved where the view's
@@ -2352,6 +2353,9 @@ const moveBoardCard = (row, key, { refocus = false } = {}) => {
   const previous = row.data?.[field.id] ?? '';
   const previousKept = row.data?.[keptValueKey(field.id)];
   const next = key === '__none__' ? '' : key;
+  // A move that stays in sight ends an earlier notice (it's about the board as it was); one out of
+  // sight joins it
+  const earlier = boardMoveNotice.value?.undos ? boardMoveNotice.value : null;
   updateCell(row, field, next);
   showBoardNotice(null);
   nextTick(() => {
@@ -2359,17 +2363,23 @@ const moveBoardCard = (row, key, { refocus = false } = {}) => {
     if (refocus) databaseRootRef.value?.querySelector(`.db-board__move[data-row-id="${row.id}"]`)?.focus();
     if (boardColumnOf(row.id)) return;
     const label = boardColumns.value.find((column) => column.key === key)?.label || 'No value';
+    const undo = () => {
+      // Only if the row is still there, and still as this move left it (else Undo would bring
+      // back a row someone deleted, or undo their change)
+      if (!tableRows.value.some((candidate) => candidate.id === row.id)) return;
+      if ((row.data?.[field.id] ?? '') !== next) return;
+      updateCell(row, field, previous);
+      if (previousKept !== undefined) restoreKeptValue(row, field, previousKept);
+    };
+    // Moved out of sight while another such move's notice still shows: one notice, whose Undo puts
+    // them all back (it only had the last). Counted by card: one moved twice is one
+    const rowIds = new Set([...(earlier?.rowIds ?? []), row.id]);
     showBoardNotice({
-      title: rowTitle(row) || 'Untitled',
+      title: earlier?.title ?? (rowTitle(row) || 'Untitled'),
       label,
-      undo: () => {
-        // Only if the row is still there, and still as this move left it (else Undo would bring
-        // back a row someone deleted, or undo their change)
-        if (!tableRows.value.some((candidate) => candidate.id === row.id)) return;
-        if ((row.data?.[field.id] ?? '') !== next) return;
-        updateCell(row, field, previous);
-        if (previousKept !== undefined) restoreKeptValue(row, field, previousKept);
-      },
+      count: rowIds.size,
+      rowIds,
+      undos: [...(earlier?.undos ?? []), undo],
     });
   });
 };
@@ -2435,8 +2445,9 @@ const onBoardAddBlur = () => {
   if (!boardAddName.value.trim()) closeBoardAdd();
 };
 
+// The latest move first, so a card moved twice ends where it began
 const undoBoardMove = () => {
-  boardMoveNotice.value?.undo();
+  [...(boardMoveNotice.value?.undos ?? [])].reverse().forEach((undo) => undo());
   showBoardNotice(null);
 };
 const onBoardCardDragStart = (row, event) => {
@@ -4499,7 +4510,7 @@ onBeforeUnmount(() => {
                 <template v-else>{{ galleryCardValue(row, galleryCardField) }}</template>
               </div>
               <div class="db-gallery__fields">
-                <div v-for="field in cardBodyFields" :key="field.id" class="db-gallery__field">
+                <div v-for="field in cardFieldsFor(row)" :key="field.id" class="db-gallery__field">
                   <span class="db-gallery__field-name">{{ field.name }}</span>
                   <span v-if="galleryPills(row, field)" class="db-gallery__field-value db-gallery__field-pills">
                     <template v-for="item in galleryPills(row, field)" :key="item.key">
@@ -4646,8 +4657,9 @@ onBeforeUnmount(() => {
             </details>
           </Teleport>
           <div v-if="boardMoveNotice" class="db-board__notice" role="status">
-            “{{ boardMoveNotice.title }}” {{ boardMoveNotice.added ? 'added to' : 'moved to' }} {{ boardMoveNotice.label }}; this view doesn't show it.
-            <button v-if="boardMoveNotice.undo" type="button" class="db-board__notice-undo" @click="undoBoardMove">Undo</button>
+            <template v-if="boardMoveNotice.count > 1">“{{ boardMoveNotice.title }}” and {{ boardMoveNotice.count - 1 }} more moved where this view doesn't show them.</template>
+            <template v-else>“{{ boardMoveNotice.title }}” {{ boardMoveNotice.added ? 'added to' : 'moved to' }} {{ boardMoveNotice.label }}; this view doesn't show it.</template>
+            <button v-if="boardMoveNotice.undos" type="button" class="db-board__notice-undo" @click="undoBoardMove">Undo</button>
           </div>
           <div
             ref="boardColumnsRef"
@@ -4700,9 +4712,13 @@ onBeforeUnmount(() => {
                     @dragend="onBoardCardDragEnd"
                   >
                     <div class="db-board__card-title">{{ rowTitle(row) }}</div>
-                    <div v-for="field in cardBodyFields" :key="field.id" class="db-board__card-field">
+                    <!-- As a gallery card's: tags and linked rows as pills -->
+                    <div v-for="field in cardFieldsFor(row)" :key="field.id" class="db-board__card-field">
                       <span class="db-gallery__field-name">{{ field.name }}</span>
-                      <span class="db-gallery__field-value">{{ galleryCardValue(row, field) }}</span>
+                      <span v-if="galleryPills(row, field)" class="db-gallery__field-value db-gallery__field-pills">
+                        <span v-for="item in galleryPills(row, field)" :key="item.key" class="db-multi-pill" :style="multiSelectPillStyle(item.color)">{{ item.label }}</span>
+                      </span>
+                      <span v-else class="db-gallery__field-value">{{ galleryCardValue(row, field) }}</span>
                     </div>
                   </div>
                   <select
