@@ -61,6 +61,27 @@ export const describeSelection = (state) => {
   };
 };
 
+// Whether a step's new content is text and inline nodes alone (typing), not blocks
+const addsInlineOnly = (step) => {
+  const content = step?.slice?.content;
+  if (!content) return false;
+  let inlineOnly = true;
+  content.forEach((node) => {
+    if (!node.isInline) inlineOnly = false;
+  });
+  return inlineOnly;
+};
+
+/** Where a transaction put text in (its first step adding text alone), in the document before it; null if none. */
+export const insertedTextAt = (tr) => {
+  if (!tr) return null;
+  for (let i = 0; i < tr.steps.length; i += 1) {
+    const step = tr.steps[i];
+    if (step?.slice?.content?.size && addsInlineOnly(step)) return tr.mapping.slice(0, i).invert().map(step.from);
+  }
+  return null;
+};
+
 export const createInputSelectionGuardExtension = ({ lastTextInputAt, lastTextInputInfo, lastPointerDownAt }) => Extension.create({
   name: 'input-selection-guard',
   addProseMirrorPlugins() {
@@ -95,17 +116,7 @@ export const createInputSelectionGuardExtension = ({ lastTextInputAt, lastTextIn
             return tr.getMeta('uiEvent') === 'input';
           });
           const treatAsTyping = hasTextInput || (typingAgeMs != null && typingAgeMs < 60);
-          const hasBlockInsertion = transactions.some((tr) =>
-            tr.steps.some((step) => {
-              const slice = step?.slice;
-              if (!slice?.content) return false;
-              let inlineOnly = true;
-              slice.content.forEach((node) => {
-                if (!node.isInline) inlineOnly = false;
-              });
-              return !inlineOnly;
-            })
-          );
+          const hasBlockInsertion = transactions.some((tr) => tr.steps.some((step) => step?.slice?.content && !addsInlineOnly(step)));
           if (debug && selectionShifted) {
             let mappedOld = null;
             if (oldBlock?.pos != null) {
@@ -158,18 +169,34 @@ export const createInputSelectionGuardExtension = ({ lastTextInputAt, lastTextIn
             return null;
           }
 
-          const oldTextblock = findTextblockAtSelection(oldState);
-          if (!oldTextblock) {
+          let guarded = findTextblockAtSelection(oldState);
+          if (!guarded) {
             if (debug && selectionShifted) {
               logSelectionDebug('guard-skip', { reason: 'no-old-textblock' });
             }
             return null;
           }
+          // Where the cursor was as the key came: where the text went in. Usually the line the editor
+          // has the cursor in; another line when the browser moved the cursor (↑, Ctrl+P) and the key
+          // came before the editor had read where to. That line is the one typed in, and kept to:
+          // guarded as the old one was, the rest of the typing went back into the line left.
+          let anchor = oldState.selection.from;
+          const typedAt = insertedTextAt(transactions.find((tr) => tr.docChanged));
+          if (typedAt != null && (typedAt < guarded.pos + 1 || typedAt > guarded.pos + guarded.node.nodeSize - 1)) {
+            const $typed = oldState.doc.resolve(typedAt);
+            if (!$typed.parent.isTextblock) return null;
+            guarded = { node: $typed.parent, pos: $typed.before() };
+            anchor = typedAt;
+            if (debug && selectionShifted) {
+              logSelectionDebug('guard-line', { reason: 'typed-elsewhere', typedAt });
+            }
+          }
+          const oldTextblock = guarded;
 
           const mapping = new Mapping();
           transactions.forEach((tr) => mapping.appendMap(tr.mapping));
           const mappedBlock = mapping.mapResult(oldTextblock.pos);
-          const oldOffset = Math.max(0, oldState.selection.from - (oldTextblock.pos + 1));
+          const oldOffset = Math.max(0, anchor - (oldTextblock.pos + 1));
           if (mappedBlock.deleted) {
             const replacement = newState.doc.nodeAt(oldTextblock.pos);
             if (!replacement?.isTextblock) {
@@ -205,7 +232,7 @@ export const createInputSelectionGuardExtension = ({ lastTextInputAt, lastTextIn
           const { from, to } = newState.selection;
           if (from >= start && to <= end) return null;
 
-          const mappedHead = mapping.map(oldState.selection.from);
+          const mappedHead = mapping.map(anchor);
           const target = Math.max(start, Math.min(mappedHead, end));
           if (debug) {
             logSelectionDebug('selection-restore', {
