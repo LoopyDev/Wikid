@@ -90,4 +90,20 @@ test.describe('keyboard', () => {
     await page.keyboard.press('ArrowDown');
     await expect(trigger).toHaveCount(0);
   });
+
+  test('typing straight after the cursor moves up a line goes on there (the key can come before the editor reads where the cursor went)', async ({ alice: page, workspaceId }) => {
+    await openWith(page, workspaceId, [{ type: 'paragraph' }, p('alpha')]);
+    // The cursor at the start of "alpha", put there without a click (a click just before is left
+    // alone by the cursor's guard anyway)
+    await page.evaluate(() => (document.querySelector('.ProseMirror') as any).editor.chain().focus().setTextSelection(3).run());
+    // The browser moves its cursor up a line (as ↑ or Ctrl+P do) and a key comes at once, before
+    // the editor has read where it went: the key goes in the line above, and so does the rest
+    await page.evaluate(() => {
+      const top = document.querySelector('.ProseMirror > p')!;
+      window.getSelection()!.collapse(top, 0);
+      document.execCommand('insertText', false, 'n');
+    });
+    await page.keyboard.type('ew top');
+    await expect.poll(() => blockTexts(page)).toEqual(['new top', 'alpha']);
+  });
 });
