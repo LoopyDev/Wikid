@@ -295,6 +295,51 @@ test.describe('editor menus', () => {
     await expect.poll(() => page.evaluate(() => (document.querySelector('.ProseMirror') as any).editor.getJSON().content[0].content[0].content[0].attrs.indent)).toBe(0);
   });
 
+  test("Turn into from one item's handle: that item and its sub-items turn, where they are, and nothing else", async ({ alice: page, workspaceId }) => {
+    await openPage(page, await createPage(page, workspaceId));
+    const p = (text: string) => ({ type: 'paragraph', content: [{ type: 'text', text }] });
+    const item = (text: string, sub?: unknown) => ({ type: 'listItem', content: sub ? [p(text), sub] : [p(text)] });
+    const bullets = (...items: unknown[]) => ({ type: 'bulletList', content: items });
+    const setContent = (content: unknown[]) => page.evaluate((content) => (document.querySelector('.ProseMirror') as any).editor.commands.setContent({ type: 'doc', content }), content);
+    const itemHandle = page.locator('.drag-handle--floating:not(.drag-handle--list) .drag-handle__btn--drag');
+    const turnItem = async (text: string, kind: string) => {
+      await editor(page).locator('li > p', { hasText: new RegExp(`^${text}$`) }).hover();
+      await itemHandle.click();
+      await menuItem(page, 'Turn into…').click();
+      await menuItem(page, kind).click();
+    };
+
+    // An item with a sub-list: it and its sub-items become to-dos; A and C stay bullets (the whole
+    // list turned, before)
+    await setContent([bullets(item('A'), item('B', bullets(item('B1'))), item('C'))]);
+    await turnItem('B', 'To-do');
+    await expect.poll(() => outline(page)).toEqual([
+      'bulletList', '  listItem', '    paragraph: A',
+      'taskList', '  taskItem', '    paragraph: B', '    taskList', '      taskItem', '        paragraph: B1',
+      'bulletList', '  listItem', '    paragraph: C',
+    ]);
+
+    // A sub-item as text stays under its item, and the one after it stays a sub-item (both went out
+    // to the page's edge, before)
+    await setContent([bullets(item('A'), item('B', bullets(item('B1'), item('B2'))), item('C'))]);
+    await turnItem('B1', 'Paragraph');
+    await expect.poll(() => outline(page)).toEqual([
+      'bulletList',
+      '  listItem', '    paragraph: A',
+      '  listItem', '    paragraph: B', '    paragraph: B1', '    bulletList', '      listItem', '        paragraph: B2',
+      '  listItem', '    paragraph: C',
+    ]);
+    // ...and it's one step to undo (once it's its own step: changes within ~500ms make one)
+    await page.waitForTimeout(700);
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect.poll(() => outline(page)).toEqual([
+      'bulletList',
+      '  listItem', '    paragraph: A',
+      '  listItem', '    paragraph: B', '    bulletList', '      listItem', '        paragraph: B1', '      listItem', '        paragraph: B2',
+      '  listItem', '    paragraph: C',
+    ]);
+  });
+
   test('a to-do has one handle for the whole line, and the to-do list one of its own, as a bullet list does', async ({ alice: page, workspaceId }) => {
     await openPage(page, await createPage(page, workspaceId));
     await page.evaluate(() => {
@@ -357,7 +402,8 @@ test.describe('editor menus', () => {
     await menuItem(page, 'Heading 1').click();
     await expect.poll(() => outline(page)).toEqual([...items('orderedList', 'A'), 'heading1: B', ...items('orderedList', 'C')]);
 
-    // An item in a list in a list comes all the way out
+    // An item in a list in a list stays under the item it's in, as text (it came all the way out to
+    // the page's edge, before)
     await page.evaluate(() => {
       const p = (text: string) => ({ type: 'paragraph', content: [{ type: 'text', text }] });
       (document.querySelector('.ProseMirror') as any).editor.commands.setContent({ type: 'doc', content: [
@@ -368,7 +414,7 @@ test.describe('editor menus', () => {
     await itemHandle.click();
     await menuItem(page, 'Turn into…').click();
     await menuItem(page, 'Paragraph').click();
-    await expect.poll(() => outline(page)).toEqual([...items('bulletList', 'A'), 'paragraph: D']);
+    await expect.poll(() => outline(page)).toEqual([...items('bulletList', 'A'), '    paragraph: D']);
   });
 
   test('dragging a block by its handle moves it', async ({ alice: page, workspaceId }) => {

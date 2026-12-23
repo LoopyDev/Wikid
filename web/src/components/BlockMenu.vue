@@ -3,6 +3,7 @@ import { computed, ref, toRef, watch } from 'vue';
 import { Selection } from '@tiptap/pm/state';
 import { useWorkspaceStore } from '../stores/workspace';
 import { SYNCED_FROM_ATTR } from '../tiptap/editorShared';
+import { LIST_ITEM_FOR as LIST_TYPES, LIST_ITEM_TYPES, turnListItem } from '../tiptap/turnListItem';
 import { codeBlockLanguages, dividerAlignOptions, dividerSizeOptions, highlightOptions, textColorOptions } from '../tiptap/editorMenuOptions';
 import { getPageLinkFieldSource, pageLinkBuiltinAttributes, parsePageLinkAttribute } from '../utils/pageLinkAttributes';
 
@@ -278,8 +279,6 @@ const isSyncedHandle = computed(() => !!handleState.value?.node?.attrs?.[SYNCED_
 // Turn into is for text blocks, and lists and their items. Other blocks (dividers, images, embeds,
 // callouts, columns, tables) don't have it: there it changed the block next to them, or nothing.
 const TEXT_BLOCK_TYPES = new Set(['paragraph', 'heading', 'codeBlock', 'blockquote']);
-const LIST_TYPES = { bulletList: 'listItem', orderedList: 'listItem', taskList: 'taskItem' };
-const LIST_ITEM_TYPES = new Set(['listItem', 'taskItem']);
 const handleType = computed(() => handleState.value?.node?.type?.name || '');
 const canTurnInto = computed(() => TEXT_BLOCK_TYPES.has(handleType.value) || handleType.value in LIST_TYPES || LIST_ITEM_TYPES.has(handleType.value));
 // A whole list only turns into another kind of list: as text, only its first item would change
@@ -333,6 +332,12 @@ const turnInto = (kind) => {
     closeTuneMenu();
     return;
   }
+  // One item: it alone turns (with its sub-items, into a list), where it is (see turnListItem)
+  if (LIST_ITEM_TYPES.has(node.type.name)) {
+    focusInPlace().command(({ tr }) => turnListItem(tr, pos, kind)).run();
+    closeTuneMenu();
+    return;
+  }
   // Into the block's text: its own, or its first item's
   let textPos = node.isTextblock ? pos + 1 : null;
   node.descendants((child, offset) => {
@@ -363,16 +368,6 @@ const turnInto = (kind) => {
         return true;
       })
       .setTextSelection({ from: pos + 1, to: pos + inner.size - 1 });
-  }
-  // An item leaves its list first, all the way out of a nested one: as text, or, if it's just a line,
-  // as another kind of list of its own (in its list, it turned the whole list, and joined it to the
-  // next one; an item holding more, a sub-list say, still turns its whole list)
-  const toList = kind in LIST_TYPES;
-  if (LIST_ITEM_TYPES.has(node.type.name) && (!toList || node.childCount === 1)) {
-    const $text = editor.value.state.doc.resolve(textPos);
-    for (let depth = $text.depth; depth > 0; depth -= 1) {
-      if ($text.node(depth).type.name === node.type.name) chain = chain.liftListItem(node.type.name);
-    }
   }
   if (kind === 'paragraph') chain = chain.setParagraph();
   else if (kind.startsWith('heading')) chain = chain.setHeading({ level: Number(kind.slice(-1)) });
