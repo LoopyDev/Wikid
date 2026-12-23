@@ -157,8 +157,17 @@ test.describe('narrow screens', () => {
     // A phone: one under the other, in order, each the editor's width; no resizing, and nothing off the side
     await page.setViewportSize({ width: 390, height: 844 });
     await expect.poll(async () => { const b = await boxes(); return b[0].y < b[1].y && b[1].y < b[2].y; }).toBe(true);
-    const width = Math.round((await editor(page).locator(':scope > [data-type="columns"]').boundingBox())!.width);
-    for (const box of await boxes()) expect(Math.abs(box.w - width)).toBeLessThanOrEqual(1);
+    // (Waited for: the page settles to the narrower window a moment after the columns stack)
+    const columnsBlock = editor(page).locator(':scope > [data-type="columns"]');
+    await expect
+      .poll(async () => {
+        const block = await columnsBlock.boundingBox();
+        if (!block) return false;
+        const width = Math.round(block.width);
+        const columnBoxes = await boxes();
+        return columnBoxes.length === 3 && columnBoxes.every((box) => Math.abs(box.w - width) <= 1);
+      })
+      .toBe(true);
     await expect(resizers.first()).toBeHidden();
     expect(await innerSideBySide()).toBe(false);
     expect(await fitsWidth(page)).toBe(true);
