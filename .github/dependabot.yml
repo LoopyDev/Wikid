@@ -25,6 +25,9 @@ updates:
       hocuspocus-security:
         applies-to: security-updates
         patterns: ["@hocuspocus/*"]
+      # (Also in "overrides": mysql2, for a security fix the Prisma CLI's exact pin (3.24.4 in 7.10.1)
+      # doesn't have. Wikid uses PostgreSQL, so it never ran. Drop it once Prisma is on 8, which ships
+      # a fixed mysql2 itself.)
       # Everything else that shouldn't break anything, in one weekly PR. Major versions still come
       # one PR each, since they usually need code changes.
       minor-and-patch:
