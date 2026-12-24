@@ -1461,7 +1461,23 @@ const setHoveredCodeBlockFromElement = (element) => {
   hoveredCodeBlock.value = { pos, element, id: node.attrs?.id ?? null };
 };
 
+// The panes a page is shown in, each scrolling on its own: the main frame, the page beside it
+// (Split View), and a row's page over the main frame
+const PANES = '.page-overlay__body, .split-pane__scroll, .wikid-mainframe';
+const ownPane = () => wrapperRef.value?.closest?.(PANES) || null;
+
 const handleHoverMove = (event) => {
+  // Over another pane, nothing of this editor's is under the mouse: its handle and hover tools go,
+  // without working out the block under the mouse (that had the browser lay out the whole window
+  // on every move, and Split View lagged)
+  const pane = event.target?.closest?.(PANES);
+  if (pane && pane !== ownPane()) {
+    if (hoveredSyncedSource.value) clearHoveredSyncedSource();
+    if (hoveredCodeBlock.value && !codeBlockFromCursor) clearHoveredCodeBlock();
+    if (hoveredImage.value) clearHoveredImage();
+    if (handleVisible.value) hideBlockHandle();
+    return;
+  }
   const blockEl = event.target?.closest?.('.tiptap-codeblock');
   const isBubble = event.target?.closest?.('.codeblock-bubble-menu');
   const isDropdown = event.target?.closest?.('.code-lang-menu');
@@ -1668,7 +1684,7 @@ const handleCodeLangOutsideClick = (event) => {
   }
 };
 
-const { setHandleLocked, LIST_CONTAINER_TYPES, isListItem, setListHandleTriggerHover, setListHandleSelfHover, resolveListItemFromPos, resolveListItemFromTarget, resolveListHandleTarget, applyListHandleSelection, updateBlockHandleFromEvent } = useBlockHandles({ handleState, handleVisible, handleLocked, handlePos, wrapperRef, listHandleState, listHandlePos, listHandleTriggerHover, listHandleSelfHover, LIST_HANDLE_OFFSET, LIST_HANDLE_WIDTH, LIST_HANDLE_HOVER_PADDING, handleDragHandleChange, getEditor: () => editor?.value });
+const { setHandleLocked, LIST_CONTAINER_TYPES, isListItem, setListHandleTriggerHover, setListHandleSelfHover, resolveListItemFromPos, resolveListItemFromTarget, resolveListHandleTarget, applyListHandleSelection, updateBlockHandleFromEvent, hideBlockHandle } = useBlockHandles({ handleState, handleVisible, handleLocked, handlePos, wrapperRef, listHandleState, listHandlePos, listHandleTriggerHover, listHandleSelfHover, LIST_HANDLE_OFFSET, LIST_HANDLE_WIDTH, LIST_HANDLE_HOVER_PADDING, handleDragHandleChange, getEditor: () => editor?.value });
 
 // What this editor scrolls in: a row page's side panel, a split pane, or else the page's main frame
 const scrollHost = () => wrapperRef.value?.closest?.('.page-overlay__body, .split-pane__scroll') || document.querySelector('.wikid-mainframe');
@@ -1913,7 +1929,7 @@ const openFind = () => {
 const findHolderRef = ref(null);
 const findPane = shallowRef(null);
 const findBarPlace = ref({});
-const findScroller = () => wrapperRef.value?.closest?.('.page-overlay__body, .split-pane__scroll, .wikid-mainframe') || null;
+const findScroller = ownPane;
 let findHost = null;
 // Measured inside the pane's scrollbar, from the inside of the frame it's placed in
 const placeFindBar = () => {
