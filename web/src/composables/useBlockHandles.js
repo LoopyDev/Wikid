@@ -452,5 +452,5 @@ export function useBlockHandles({ handleState, handleVisible, handleLocked, hand
 
   onBeforeUnmount(() => clearTimeout(listHandleHoverTimer));
 
-  return { setHandleLocked, LIST_CONTAINER_TYPES, isListItem, setListHandleTriggerHover, setListHandleSelfHover, resolveListItemFromPos, resolveListItemFromTarget, resolveListHandleTarget, applyListHandleSelection, updateBlockHandleFromEvent };
+  return { setHandleLocked, LIST_CONTAINER_TYPES, isListItem, setListHandleTriggerHover, setListHandleSelfHover, resolveListItemFromPos, resolveListItemFromTarget, resolveListHandleTarget, applyListHandleSelection, updateBlockHandleFromEvent, hideBlockHandle };
 }
