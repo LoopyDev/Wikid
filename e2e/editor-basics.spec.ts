@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { test, expect, createPage, openPage, editor, blockTexts, outline, placeCursor, focusEditorAt, pastePlainText, waitForSaved, endUndoStep } from './fixtures';
+import { test, expect, createPage, openPage, editor, blockTexts, outline, placeCursor, focusEditorAt, pastePlainText, waitForSaved, endUndoStep, waitForAllSaved } from './fixtures';
 
 // Everyday editing that used to go wrong.
 
@@ -196,7 +196,7 @@ test.describe('editing basics', () => {
     await openPage(alice, id);
     await editor(alice).click();
     await alice.keyboard.type('Saved', { delay: 20 });
-    await alice.waitForTimeout(1500);
+    await waitForAllSaved(alice);
     const asksToStay = () => alice.evaluate(() => { const event = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(event); return event.defaultPrevented; });
     expect(await asksToStay()).toBe(false);
     compose('pause collab');

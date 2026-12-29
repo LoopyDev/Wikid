@@ -1,3 +1,4 @@
+import { beginWrite } from '../utils/pendingWrites';
 const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:3000';
 const API_STATUS_EVENT = 'wikid:api-status';
 export const AUTH_EXPIRED_EVENT = 'wikid:auth-expired';
@@ -32,7 +33,14 @@ function errorMessageFrom(raw, res) {
 
 // All API calls go through here so the session cookie is always sent
 async function apiFetch(path, options = {}) {
-  const res = await fetch(`${API_BASE}${path}`, { credentials: 'include', ...options });
+  const method = (options.method || 'GET').toUpperCase();
+  const finishWrite = method === 'GET' || method === 'HEAD' ? null : beginWrite();
+  let res;
+  try {
+    res = await fetch(`${API_BASE}${path}`, { credentials: 'include', ...options });
+  } finally {
+    finishWrite?.();
+  }
   if (res.status === 401 && path !== '/auth/login') notifyAuthExpired();
   if (res.status === 403) {
     res
@@ -90,6 +98,7 @@ function postWithProgress(path, form, onProgress) {
     const xhr = new XMLHttpRequest();
     xhr.open('POST', `${API_BASE}${path}`);
     xhr.withCredentials = true;
+    xhr.addEventListener('loadend', beginWrite());
     xhr.upload.onprogress = (event) => {
       if (event.lengthComputable) onProgress?.(event.loaded / event.total);
     };

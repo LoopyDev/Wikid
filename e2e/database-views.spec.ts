@@ -1,4 +1,4 @@
-import { test, expect, createPage, openPage, unique, editor } from './fixtures';
+import { test, expect, createPage, openPage, unique, editor, waitForAllSaved } from './fixtures';
 import { main, chooseRelation, rowNames, newDatabaseFromSidebar, addNamedRow, openViewOptions, closeViewOptions } from './database-helpers';
 
 // A database's saved views: filters and sorts, gallery and list views, and each view's menu.
@@ -159,7 +159,7 @@ test.describe('database views', () => {
     await expect(card.locator('.db-gallery__field')).toHaveCount(0);
 
     // Kept with the view
-    await page.waitForTimeout(800);
+    await waitForAllSaved(page);
     await page.reload();
     await main(page).getByRole('button', { name: 'Cards' }).click();
     await expect(cells).toHaveCount(4);
@@ -204,7 +204,7 @@ test.describe('database views', () => {
     await expect(page.locator('.page-overlay')).toHaveCount(0);
 
     // In a page's database view block, chosen from its views
-    await page.waitForTimeout(800);
+    await waitForAllSaved(page);
     const doc = await createPage(page, workspaceId, { title: unique('Shelf') });
     await openPage(page, doc);
     await page.evaluate((pageId) => {
@@ -464,7 +464,7 @@ test.describe('database views', () => {
     await expect(value('Zone').locator('.db-multi-pill')).toHaveCSS('background-color', 'rgba(249, 115, 22, 0.18)');
 
     // Kept with the view
-    await page.waitForTimeout(800);
+    await waitForAllSaved(page);
     await page.reload();
     await main(page).getByRole('button', { name: 'Cards' }).click();
     await expect(card).toHaveCSS('border-left-color', 'rgb(14, 165, 233)');

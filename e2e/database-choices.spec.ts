@@ -1,5 +1,5 @@
 import type { Locator } from '@playwright/test';
-import { test, expect, createPage } from './fixtures';
+import { test, expect, createPage, waitForAllSaved } from './fixtures';
 import { main } from './database-helpers';
 
 // A select's choices: renaming one renames it in every cell; removing one keeps what cells had,
@@ -41,7 +41,7 @@ test.describe('select choices', () => {
     await expect(row(0).locator('.db-multi-pill', { hasText: 'Red' })).toBeVisible();
     await expect(row(0).locator('.db-cell-kept__text')).toHaveText(['Blue']);
     // And saved so
-    await page.waitForTimeout(1000);
+    await waitForAllSaved(page);
     await page.reload();
     await expect(statusOf(0)).toHaveValue('In progress');
     await expect(row(1).locator('.db-cell-kept__text')).toHaveText(['Done', 'Blue']);

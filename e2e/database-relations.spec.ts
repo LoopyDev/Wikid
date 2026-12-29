@@ -1,4 +1,4 @@
-import { test, expect, createPage, unique } from './fixtures';
+import { test, expect, createPage, unique, waitForAllSaved } from './fixtures';
 import { main, chooseRelation, addNamedRow, openViewOptions } from './database-helpers';
 
 // Relations between databases: their settings, their values as pills, "Linked from" columns, and renames.
@@ -221,7 +221,7 @@ test.describe('database relations', () => {
     await expect(main(page).locator('tbody tr').nth(1).locator('.db-row-color-dot')).toHaveCount(0);
 
     // So its pill on the exhibit is orange, and still after a reload
-    await page.waitForTimeout(800);
+    await waitForAllSaved(page);
     await page.goto(`/doc/${exhibits}`);
     await expect(pill).toHaveCSS('background-color', 'rgba(249, 115, 22, 0.18)');
     // And in the relation's picker, its dot

@@ -3,6 +3,13 @@ import { api } from '../api/client';
 import { fallbackDoc, normalizeEditorDoc } from '../utils/editorDoc';
 import { SYSTEM_ADMIN_ID } from '../constants/system-admin';
 import { connectWorkspaceEvents } from '../services/workspaceEvents';
+import { beginWrite } from '../utils/pendingWrites';
+
+// Saves begun (beginSaving) and not yet finished, and a page title's save while it waits its turn,
+// counted on the page for the browser tests (see pendingWrites). Each save's start and finish pair
+// up, so any one release does for any one finish.
+const openSaveReleases = [];
+let titleSaveHold = null;
 
 // The live events channel for the active workspace (kept outside the reactive state)
 // Page list loads run one at a time, so an older answer never lands after a newer one
@@ -1003,9 +1010,11 @@ export const useWorkspaceStore = defineStore('workspace', {
     beginSaving() {
       const started = Date.now();
       this.saving = true;
+      openSaveReleases.push(beginWrite());
       return started;
     },
     finishSaving(started) {
+      openSaveReleases.pop()?.();
       const MIN_SAVING_MS = 1000;
       const elapsed = Date.now() - (started || 0);
       const remaining = Math.max(0, MIN_SAVING_MS - elapsed);
@@ -1106,8 +1115,14 @@ export const useWorkspaceStore = defineStore('workspace', {
       // even if the user navigates away before the timer fires.
       const pageId = this.activePageId;
       const title = this.titleDraft || '';
+      titleSaveHold?.();
+      const hold = beginWrite();
+      titleSaveHold = hold;
       this.pendingTitleSave = setTimeout(() => {
-        this.saveTitleFor(pageId, title).catch((err) => console.warn('Save title failed', err));
+        this.saveTitleFor(pageId, title)
+          .catch((err) => console.warn('Save title failed', err))
+          .finally(hold);
+        if (titleSaveHold === hold) titleSaveHold = null;
         this.pendingTitleSave = null;
       }, 400);
     },
@@ -1116,6 +1131,9 @@ export const useWorkspaceStore = defineStore('workspace', {
         clearTimeout(this.pendingTitleSave);
         this.pendingTitleSave = null;
       }
+      // (What it held for goes now, below, and counts as it's sent)
+      titleSaveHold?.();
+      titleSaveHold = null;
       // Persist any pages that still have pending title updates
       const pending = this.pendingTitleUpdates || {};
       for (const [pageId, entry] of Object.entries(pending)) {

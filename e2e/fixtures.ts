@@ -69,8 +69,8 @@ export async function openPage(page: Page, id: string) {
     const el = document.querySelector('.ProseMirror') as any;
     return !!el?.editor && el.getAttribute('contenteditable') === 'true';
   });
-  // Give the live-editing connection a moment to sync the stored content.
-  await page.waitForTimeout(1500);
+  // Until the live-editing connection has brought the stored content (the editor says so)
+  await expect(page.locator('.tiptap-wrapper:not(.page-hold *)').first()).toHaveAttribute('data-content', 'in');
 }
 
 // Not the still copy of the last page, shown for a moment while moving between pages
@@ -111,9 +111,26 @@ export async function pastePlainText(page: Page, text: string) {
   }, text);
 }
 
-/** Waits until the header says the page is saved. */
+/**
+ * Until everything changed in this window has reached the server, and stays so a moment (one write
+ * can follow another's answer): no write request unanswered, no live-document change unconfirmed,
+ * no database view or page title save waiting its turn (the app counts these on
+ * <html data-pending-writes>). Other saves held back by a timer (the side pane's page, a row's page
+ * over the main one, a row's properties) count only once their request is sent.
+ */
+export async function waitForAllSaved(page: Page) {
+  const pending = () => page.locator('html').getAttribute('data-pending-writes');
+  await expect.poll(async () => {
+    if ((await pending()) !== '0') return false;
+    await page.waitForTimeout(150);
+    return (await pending()) === '0';
+  }).toBe(true);
+}
+
+/** Waits until the header says the page is saved, and everything has reached the server. */
 export async function waitForSaved(page: Page) {
   await expect(page.getByRole('main').getByText('Saved', { exact: true })).toBeVisible();
+  await waitForAllSaved(page);
 }
 
 /**
@@ -180,6 +197,23 @@ export const test = base.extend<Fixtures>({
 });
 
 /**
+ * Animations and transitions over at once: a test then needn't wait for a menu to fade in or a panel
+ * to slide, and nothing is caught halfway. (Vue's transitions see no duration and finish straight away.)
+ */
+export async function withoutAnimations(context: BrowserContext) {
+  await context.addInitScript(() => {
+    const add = () => {
+      const style = document.createElement('style');
+      style.dataset.e2e = 'no-animations';
+      style.textContent = '*, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }';
+      document.head.appendChild(style);
+    };
+    if (document.head) add();
+    else document.addEventListener('DOMContentLoaded', add, { once: true });
+  });
+}
+
+/**
  * A logged-in page for the test. Afterwards, fails the test if the app hit a coding error (an
  * undefined name or a call on undefined), even one Vue caught and only logged: those can quietly
  * break a feature while the page still looks fine.
@@ -187,6 +221,7 @@ export const test = base.extend<Fixtures>({
 async function usePageAs(browser: Browser, email: string, use: (page: Page) => Promise<void>) {
   const context = await browser.newContext();
   await signIn(context, email);
+  await withoutAnimations(context);
   const page = await context.newPage();
   const errors: string[] = [];
   const isCodingError = (text: string) => /\b(ReferenceError|TypeError|SyntaxError)\b/.test(text);
