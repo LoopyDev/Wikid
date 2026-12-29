@@ -1,14 +1,7 @@
 import type { Page } from '@playwright/test';
-import { test, expect, createPage, openPage, editor, blockTexts, outline, placeCursor, focusEditorAt, pastePlainText, waitForSaved } from './fixtures';
+import { test, expect, createPage, openPage, editor, blockTexts, outline, placeCursor, focusEditorAt, pastePlainText, waitForSaved, endUndoStep } from './fixtures';
 
 // Everyday editing that used to go wrong.
-
-// What's been typed so far is one change to undo (Yjs runs typing within half a second together)
-const endUndoStep = (page: import('@playwright/test').Page) =>
-  page.evaluate(() => {
-    const { state } = (document.querySelector('.ProseMirror') as any).editor.view;
-    state.plugins.find((p: any) => p.key.startsWith('y-undo$')).getState(state).undoManager.stopCapturing();
-  });
 
 test.describe('editing basics', () => {
   test('after selecting everything and deleting it, the page takes typing again, for everyone and after a reload', async ({ alice, bob, workspaceId }) => {
