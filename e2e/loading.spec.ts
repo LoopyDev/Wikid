@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { test, createPage, openPage, editor, unique, waitForSaved } from './fixtures';
+import { test, createPage, openPage, editor, unique, waitForSaved, waitForAllSaved } from './fixtures';
 
 // How quickly pages and images appear: moving between pages, and images keeping their space.
 
@@ -403,7 +403,7 @@ test.describe('loading', () => {
       ySync.getState(state).doc.getText('title').insert(0, t);
     }, pageTitle);
     await expect(title).toHaveValue(pageTitle + pageTitle);
-    await page.waitForTimeout(1000);
+    await waitForAllSaved(page);
     await page.reload();
     await expect(title).toHaveValue(pageTitle);
     // Repaired for whoever else has it open too

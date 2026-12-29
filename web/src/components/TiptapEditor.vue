@@ -798,6 +798,8 @@ const contentSynced = ref(false);
 const contentTooNew = ref(false);
 const reloadPage = () => window.location.reload();
 const waitingForContent = computed(() => isCollabEnabled.value && !contentSynced.value);
+// (Shown on the editor as data-content: "in" once the server's content has come, "waiting" before,
+// and before the live connection has started. The browser tests wait for it.)
 // Enter in the title before the content's in: what's typed then, held for a new first line
 const pendingTopLine = createPendingTopLine();
 
@@ -2317,7 +2319,12 @@ defineExpose({
 </script>
 
 <template>
-  <div ref="wrapperRef" class="tiptap-wrapper" :class="{ 'tiptap-wrapper--waiting': waitingForContent }">
+  <div
+    ref="wrapperRef"
+    class="tiptap-wrapper"
+    :class="{ 'tiptap-wrapper--waiting': waitingForContent }"
+    :data-content="contentSynced ? 'in' : 'waiting'"
+  >
     <div v-if="contentTooNew" class="editor-too-new" role="alert">
       This page has content this editor can't show (from a newer version of Wikid, say), so editing it here is paused.
       <button type="button" class="editor-too-new__reload" @click="reloadPage">Reload</button>

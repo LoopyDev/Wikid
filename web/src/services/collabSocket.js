@@ -1,4 +1,5 @@
 import { HocuspocusProvider, HocuspocusProviderWebsocket } from '@hocuspocus/provider';
+import { setUnconfirmedChanges } from '../utils/pendingWrites';
 
 // One live-editing connection per server, shared by every open document (the page, its tables,
 // the workspace's events...). Opening another page then only asks for that document, instead of
@@ -47,6 +48,15 @@ export function createCollabProvider({ url, ...options }) {
     provider.emit('unsyncedChanges', { number: provider.unsyncedChanges });
   };
   if (provider.awareness) notReactive(Object.getPrototypeOf(provider.awareness));
+  // Its changes the server hasn't confirmed, counted for the page (see pendingWrites)
+  let destroyed = false;
+  provider.on('unsyncedChanges', (event) => {
+    if (!destroyed) setUnconfirmedChanges(provider, typeof event === 'number' ? event : event?.number || 0);
+  });
+  provider.on('destroy', () => {
+    destroyed = true;
+    setUnconfirmedChanges(provider, 0);
+  });
   provider.attach();
   // A provider joining a connection that's already up hears no "connected" status, so pass on the
   // current one, once the caller has added its listeners

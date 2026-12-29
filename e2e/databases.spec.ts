@@ -1,4 +1,4 @@
-import { test, expect, createPage, openPage, unique } from './fixtures';
+import { test, expect, createPage, openPage, unique, waitForAllSaved } from './fixtures';
 import { nameFieldValues, main, rowNames, newDatabaseFromSidebar, addNamedRow, typeNewRow } from './database-helpers';
 
 // Database tables: creating them, rows, cells and columns, and editing them live with others.
@@ -76,7 +76,7 @@ test.describe('databases', () => {
     await expect(headers).toHaveText(['Alpha', 'Name', 'Beta']);
 
     // Kept after a reload
-    await page.waitForTimeout(500);
+    await waitForAllSaved(page);
     await page.reload();
     await expect(headers).toHaveText(['Alpha', 'Name', 'Beta']);
   });
@@ -225,7 +225,7 @@ test.describe('databases', () => {
     await expect(number).toHaveValue('42');
 
     // All three are still there after reopening the page.
-    await page.waitForTimeout(1000);
+    await waitForAllSaved(page);
     await page.reload();
     await expect(row.locator('.db-multi-pill', { hasText: 'Blue' })).toBeVisible();
     await expect(row.locator('td input[type="checkbox"]').last()).toBeChecked();
@@ -248,7 +248,7 @@ test.describe('databases', () => {
     await alice.locator('.db-multi-select-menu .db-multi-option', { hasText: 'Blue' }).click();
     await alice.keyboard.press('Escape');
     await expect(row.locator('.db-multi-pill', { hasText: 'Blue' })).toBeVisible();
-    await alice.waitForTimeout(1000);
+    await waitForAllSaved(alice);
 
     await bob.goto(`/doc/${id}`);
     const bobRow = main(bob).locator('tbody tr').first();
@@ -277,7 +277,7 @@ test.describe('databases', () => {
     await alice.locator('.db-multi-select-menu .db-multi-option', { hasText: 'Blue' }).click();
     await alice.keyboard.press('Escape');
     await expect(row.locator('.db-multi-pill', { hasText: 'Blue' })).toBeVisible();
-    await alice.waitForTimeout(1000);
+    await waitForAllSaved(alice);
 
     await bob.goto(`/doc/${rowPageId}`);
     const tags = bob.locator('.page-properties__row', { hasText: 'Tags' });
