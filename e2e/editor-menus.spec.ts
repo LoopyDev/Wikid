@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { test, expect, createPage, openPage, editor, outline, blockTexts, placeCursor, waitForSaved, testImage } from './fixtures';
+import { test, expect, createPage, openPage, editor, outline, blockTexts, placeCursor, waitForSaved, testImage, endUndoStep } from './fixtures';
 
 // The editor's menus: the slash menu, the block menu behind the drag handle, and dragging blocks.
 
@@ -321,7 +321,11 @@ test.describe('editor menus', () => {
 
     // A sub-item as text stays under its item, and the one after it stays a sub-item (both went out
     // to the page's edge, before)
+    await endUndoStep(page);
     await setContent([bullets(item('A'), item('B', bullets(item('B1'), item('B2'))), item('C'))]);
+    // The setup its own undo step, and the turn its own (on a quick machine, the turn before, this
+    // setup and the turn below came within half a second, one step, and the undo went back past B2)
+    await endUndoStep(page);
     await turnItem('B1', 'Paragraph');
     await expect.poll(() => outline(page)).toEqual([
       'bulletList',
@@ -329,8 +333,9 @@ test.describe('editor menus', () => {
       '  listItem', '    paragraph: B', '    paragraph: B1', '    bulletList', '      listItem', '        paragraph: B2',
       '  listItem', '    paragraph: C',
     ]);
-    // ...and it's one step to undo (once it's its own step: changes within ~500ms make one)
-    await page.waitForTimeout(700);
+    // ...and it's one step to undo (once the editor has the keys back from the menu)
+    await endUndoStep(page);
+    await expect(editor(page)).toBeFocused();
     await page.keyboard.press('ControlOrMeta+z');
     await expect.poll(() => outline(page)).toEqual([
       'bulletList',

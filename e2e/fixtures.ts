@@ -51,6 +51,16 @@ export async function createPage(page: Page, workspaceId: string, data: Record<s
   return (await res.json()).id as string;
 }
 
+/**
+ * Ends the undo step being gathered: what's changed so far is one change to undo, and the next is
+ * a step of its own (Yjs puts changes within half a second of each other in one step).
+ */
+export const endUndoStep = (page: Page) =>
+  page.evaluate(() => {
+    const { state } = (document.querySelector('.ProseMirror') as any).editor.view;
+    state.plugins.find((p: any) => p.key.startsWith('y-undo$')).getState(state).undoManager.stopCapturing();
+  });
+
 /** Opens a page and waits until its editor is connected and ready to type in. */
 export async function openPage(page: Page, id: string) {
   await page.goto(`/doc/${id}`);
