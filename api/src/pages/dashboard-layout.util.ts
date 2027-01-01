@@ -29,19 +29,19 @@ const isRecord = (value: unknown): value is Record<string, unknown> => !!value &
 const wholeNumberIn = (value: unknown, min: number, max: number) => Number.isInteger(value) && (value as number) >= min && (value as number) <= max;
 const optionalUuid = (value: unknown) => value == null || (typeof value === 'string' && UUID.test(value));
 
-// Each tile type's settings, kept to what it uses (a Map: a type name can't reach anything else)
-type ConfigCheck = (config: Record<string, unknown>, where: string) => Record<string, unknown>;
-const CONFIG_FOR = new Map<string, ConfigCheck>([
-  // A database, and one of its saved views (none: its default)
-  [
-    'database',
-    (config, where) => {
+// Each tile type's settings, kept to what it uses (a switch, so a type name from a request can't
+// reach anything but these)
+const configFor = (type: DashboardTileType, config: Record<string, unknown>, where: string): Record<string, unknown> => {
+  switch (type) {
+    // A database, and one of its saved views (none: its default)
+    case 'database':
       if (!optionalUuid(config.databasePageId)) throw new BadRequestException(`${where}: databasePageId must be a page id`);
       if (!optionalUuid(config.viewId)) throw new BadRequestException(`${where}: viewId must be a view id`);
       return { databasePageId: config.databasePageId ?? null, viewId: config.viewId ?? null };
-    },
-  ],
-]);
+    default:
+      throw new BadRequestException(`${where}: type must be one of ${DASHBOARD_TILE_TYPES.join(', ')}`);
+  }
+};
 
 /** The layout as stored, from what was sent; a BadRequestException saying what's wrong otherwise. */
 export function normalizeDashboardLayout(input: unknown): DashboardLayout {
@@ -54,8 +54,7 @@ export function normalizeDashboardLayout(input: unknown): DashboardLayout {
     if (typeof tile.id !== 'string' || !TILE_ID.test(tile.id)) throw new BadRequestException(`${where}: id must be letters, digits, - or _`);
     if (seen.has(tile.id)) throw new BadRequestException(`${where}: another tile has the id ${tile.id}`);
     seen.add(tile.id);
-    const checkConfig = typeof tile.type === 'string' ? CONFIG_FOR.get(tile.type) : undefined;
-    if (!checkConfig || !DASHBOARD_TILE_TYPES.includes(tile.type as DashboardTileType)) {
+    if (!DASHBOARD_TILE_TYPES.includes(tile.type as DashboardTileType)) {
       throw new BadRequestException(`${where}: type must be one of ${DASHBOARD_TILE_TYPES.join(', ')}`);
     }
     if (!wholeNumberIn(tile.w, 1, DASHBOARD_COLUMNS)) throw new BadRequestException(`${where}: w (width) must be 1 to ${DASHBOARD_COLUMNS} columns`);
@@ -72,7 +71,7 @@ export function normalizeDashboardLayout(input: unknown): DashboardLayout {
       y: tile.y as number,
       w: tile.w as number,
       h: tile.h as number,
-      config: checkConfig(isRecord(tile.config) ? tile.config : {}, where),
+      config: configFor(type, isRecord(tile.config) ? tile.config : {}, where),
     };
   });
   return { tiles };
