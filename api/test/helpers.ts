@@ -103,6 +103,8 @@ export async function loginAs(email: string, password = DEMO_PASSWORD) {
 }
 
 /** A name that won't clash with earlier runs against the same stack. */
+// (Its ending, the time in base 36 and a few random letters, is how scripts/clean-test-data.mjs
+// knows what the tests made: change one, change the other)
 export const unique = (prefix: string) => `${prefix} ${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
 /** Creates a workspace owned by `owner` and returns its id. */
