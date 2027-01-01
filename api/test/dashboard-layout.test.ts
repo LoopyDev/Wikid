@@ -23,6 +23,9 @@ describe('a dashboard layout', () => {
     refuses([tile({ h: 2.5 })], /height/);
     refuses([tile({ y: -1 })], /row/);
     refuses([tile({ type: 'clock' })], /type must be one of/);
+    // Nor a name an object has anyway
+    refuses([tile({ type: 'constructor' })], /type must be one of/);
+    refuses([tile({ type: 'toString' })], /type must be one of/);
     refuses([tile(), tile()], /another tile has the id t1/);
     refuses([tile({ id: 'has space' })], /id must be/);
     refuses([tile({ config: { databasePageId: 'not-an-id' } })], /databasePageId/);
