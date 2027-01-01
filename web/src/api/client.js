@@ -156,6 +156,10 @@ export const api = {
   async getPageContent(pageId, { userId, userName } = {}) {
     return request(`/pages/${pageId}/content${buildQs({ userId, userName })}`);
   },
+  // A dashboard page's layout, { tiles: [...] }, all of it
+  async updateDashboard(pageId, layout) {
+    return request(`/pages/${pageId}/dashboard`, { method: 'PUT', body: JSON.stringify({ layout }) });
+  },
   async updatePageContent(pageId, content, { userId, userName } = {}) {
     return request(`/pages/${pageId}/content${buildQs({ userId, userName })}`, {
       method: 'PUT',

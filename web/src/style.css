@@ -12605,3 +12605,180 @@ select.db-cell-input option,
   background: rgba(250, 204, 21, 0.75);
   color: #111;
 }
+
+/* Dashboard pages: tiles on a grid 12 columns wide (DashboardPage.vue) */
+.dashboard {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 0 24px 48px;
+}
+.dashboard__bar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.dashboard__error {
+  margin: 0;
+}
+.dashboard__empty {
+  padding: 32px;
+  border: 1px dashed var(--surface-border);
+  border-radius: 12px;
+  text-align: center;
+}
+.dashboard__grid {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  grid-auto-rows: var(--dashboard-row, 56px);
+  gap: var(--dashboard-gap, 16px);
+}
+.dashboard__tile {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--surface-border);
+  border-radius: 16px;
+  background: var(--content-bg);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+  overflow: hidden;
+}
+.dashboard--editing .dashboard__tile {
+  border-style: dashed;
+}
+.dashboard__tile:focus-visible {
+  outline: 2px solid var(--accent, #3b82f6);
+  outline-offset: 2px;
+}
+.dashboard__tile--dragging {
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+  z-index: 2;
+}
+.dashboard__tile-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  background: var(--surface-muted);
+  border-bottom: 1px solid var(--surface-border);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  font-size: 12px;
+}
+.dashboard__tile--dragging .dashboard__tile-bar {
+  cursor: grabbing;
+}
+.dashboard__tile-size {
+  flex: 1;
+  opacity: 0.7;
+}
+.dashboard__tile-remove {
+  border: none;
+  background: transparent;
+  color: inherit;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 2px 4px;
+}
+.dashboard__tile-resize {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 18px;
+  height: 18px;
+  cursor: nwse-resize;
+  touch-action: none;
+  background: linear-gradient(135deg, transparent 50%, var(--surface-border) 50%);
+  z-index: 3;
+}
+.dashboard-tile {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+}
+.dashboard-tile__header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 18px 10px;
+  min-height: 36px;
+}
+.dashboard-tile__title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  padding: 0;
+  cursor: pointer;
+}
+.dashboard-tile__title span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dashboard-tile__title--none {
+  cursor: default;
+  opacity: 0.7;
+}
+.dashboard-tile__toolbar {
+  margin-left: auto;
+  min-width: 0;
+}
+.dashboard-tile__settings {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 0 18px 10px;
+}
+.dashboard-tile__settings label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+.dashboard-tile__message {
+  margin: 0;
+  padding: 4px 18px 16px;
+}
+.dashboard-tile__body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 0 18px 16px;
+}
+/* While the layout is edited, the tables are looked at, not used */
+.dashboard--editing .dashboard-tile__body {
+  pointer-events: none;
+}
+/* A phone's width (or a narrow pane): the tiles one under another, in reading order */
+@container mainframe (max-width: 600px) {
+  .dashboard {
+    padding: 0 12px 32px;
+  }
+  .dashboard__grid {
+    grid-template-columns: minmax(0, 1fr);
+    grid-auto-rows: auto;
+  }
+  .dashboard__tile {
+    grid-column: 1 / -1 !important;
+    grid-row: auto !important;
+    min-height: calc(var(--tile-rows, 4) * var(--dashboard-row, 56px));
+    max-height: 80vh;
+  }
+}
+.ghost-btn--active {
+  background: var(--surface-muted);
+  border-color: var(--accent);
+}

@@ -664,13 +664,19 @@ export class HtmlExportService {
     return result;
   }
 
+  // A page's body: a database's table, a document's content, or (a dashboard's tiles show live data,
+  // which a file can't) a note of what it was
+  private renderPageBody(page: PageRecord, databases: Map<string, any>, pageMap: Map<string, PageRecord>): string {
+    if (page.kind === 'DATABASE') return this.renderDatabase(databases.get(page.id), page, pageMap);
+    if (page.kind === 'DASHBOARD') return '<p class="muted">[Dashboard: its tiles show live data in Wikid]</p>';
+    return this.renderContent(page.content, pageMap);
+  }
+
   private renderDocument(tree: PageRecord, flat: PageRecord[], databases: Map<string, any>): string {
     const pageMap = new Map(flat.map((p) => [p.id, p]));
     const singlePage = flat.length <= 1;
     const sections = flat.map((page) => {
-      const body = page.kind === 'DATABASE'
-        ? this.renderDatabase(databases.get(page.id), page, pageMap)
-        : this.renderContent(page.content, pageMap);
+      const body = this.renderPageBody(page, databases, pageMap);
       const icon = renderIcon(page.icon, 'page-icon');
       return `<section id="page-${esc(page.id)}" class="page-section">
   <h1 class="page-title">${icon}${esc(page.title || 'Untitled page')}</h1>
@@ -736,9 +742,7 @@ ${hasSplats ? JS_SPLAT_INIT : ''}
     const pageMap = new Map(flat.map((p) => [p.id, p]));
     const singlePage = flat.length <= 1;
     const sections = flat.map((page) => {
-      const body = page.kind === 'DATABASE'
-        ? this.renderDatabase(databases.get(page.id), page, pageMap)
-        : this.renderContent(page.content, pageMap);
+      const body = this.renderPageBody(page, databases, pageMap);
       const icon = renderIcon(page.icon, 'page-icon');
       // Child page links for paged mode
       const children = (page as any).children || [];

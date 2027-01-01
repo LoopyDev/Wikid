@@ -117,6 +117,8 @@ model Page {
   setupStatus       PageSetupStatus          @default(COMPLETE)
   wikiHomeId        String?                  @db.Uuid
   wikiConfig        Json?
+  // A dashboard page's layout, { tiles: [...] } (see pages/dashboard-layout.util.ts); null otherwise
+  dashboard         Json?
   isHidden          Boolean                  @default(false)
   // A page template, not a page: kept out of the page tree and search, and copied to make pages
   isTemplate        Boolean                  @default(false)
@@ -298,6 +300,8 @@ enum PageSetupStatus {
 enum PageKind {
   DOC
   DATABASE
+  // Tiles on a grid showing live data (its layout in Page.dashboard), not a document
+  DASHBOARD
 }
 
 enum DatabaseFieldType {

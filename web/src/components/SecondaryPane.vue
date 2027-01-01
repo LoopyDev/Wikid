@@ -4,6 +4,7 @@ import { useWorkspaceStore } from '../stores/workspace';
 import { api } from '../api/client';
 import TiptapEditor from './TiptapEditor.vue';
 import DatabaseTable from './DatabaseTable.vue';
+import DashboardPage from './DashboardPage.vue';
 import PageIcon from './PageIcon.vue';
 import { normalizeEditorDoc, fallbackDoc } from '../utils/editorDoc';
 
@@ -24,6 +25,7 @@ const saving = ref(false);
 const editorRef = ref(null);
 
 const isDatabasePage = computed(() => page.value?.kind === 'DATABASE');
+const isDashboardPage = computed(() => page.value?.kind === 'DASHBOARD');
 const canEdit = computed(() => workspace.canEditActiveWorkspace);
 
 const collab = computed(() => {
@@ -176,8 +178,9 @@ const requestDeleteConfirmation = () => null;
           />
         </div>
         <div class="split-pane__body">
+          <DashboardPage v-if="isDashboardPage" :key="page.id" :page="page" :readonly="!canEdit" />
           <DatabaseTable
-            v-if="isDatabasePage"
+            v-else-if="isDatabasePage"
             :page-id="pageId"
             :readonly="!canEdit"
           />
