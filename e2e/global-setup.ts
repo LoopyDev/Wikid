@@ -1,8 +1,11 @@
 import { DEMO_PASSWORD, USERS } from './fixtures';
+import { cleanTestData } from '../scripts/clean-test-data.mjs';
 
 // Fail fast with a clear message when no stack is running. Then compliance databases (an alpha
-// feature, off unless the admin turns it on) are turned on, as the tests use them.
+// feature, off unless the admin turns it on) are turned on, as the tests use them. Once the run is
+// over, the workspaces and users it made are deleted (see scripts/clean-test-data.mjs).
 export default async function setup() {
+  const startedAt = new Date();
   const base = process.env.WIKID_BASE_URL || 'http://localhost:8088';
   try {
     const res = await fetch(`${base}/api/auth/me`);
@@ -28,4 +31,7 @@ export default async function setup() {
     body: JSON.stringify({ complianceEnabled: true }),
   });
   if (res.status !== 200) throw new Error(`Turning on compliance databases failed: ${res.status} ${await res.text()}`);
+  return async () => {
+    await cleanTestData({ apiUrl: `${base}/api`, email: USERS.admin.email, password: DEMO_PASSWORD, since: startedAt });
+  };
 }
