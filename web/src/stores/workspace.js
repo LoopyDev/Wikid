@@ -536,6 +536,15 @@ export const useWorkspaceStore = defineStore('workspace', {
       if (pageId && changedIds.has(pageId) && this.currentPage?.setupStatus === 'PENDING' && !liveEvents.settingUp.has(pageId) && !liveEvents.madeHere.has(pageId)) {
         await this.loadPageDoc(this.activePageId);
       }
+      // A dashboard open here that someone changed: its layout again (the page list doesn't carry it)
+      if (pageId && changedIds.has(pageId) && this.currentPage?.kind === 'DASHBOARD') {
+        try {
+          const fresh = await api.getPage(pageId, { userId: this.activeUser?.id, userName: this.activeUser?.name });
+          if (fresh?.id === pageId && this.pages.some((p) => p.id === pageId)) this.upsertPage({ id: pageId, dashboard: fresh.dashboard });
+        } catch (err) {
+          console.warn('Dashboard refresh failed', err);
+        }
+      }
       const openTitle = this.currentPage?.title || '';
       // Only the pages that changed (all of them again only for a big change, many pages at once)
       if (changedIds.size > CHANGED_PAGES_FETCH_LIMIT) await this.loadPageList(workspaceId, { keepBin: true });
@@ -1058,7 +1067,7 @@ export const useWorkspaceStore = defineStore('workspace', {
         this.updatePageInLists(this.activePageId, (p) => ({ ...p, title }));
       }
       const allowCollabSave =
-        this.currentPage?.setupStatus === 'PENDING' || this.currentPage?.kind === 'DATABASE';
+        this.currentPage?.setupStatus === 'PENDING' || this.currentPage?.kind === 'DATABASE' || this.currentPage?.kind === 'DASHBOARD';
       if (this.collabActive && !allowCollabSave) return;
       this.scheduleTitleSave();
     },
@@ -1105,7 +1114,7 @@ export const useWorkspaceStore = defineStore('workspace', {
     },
     scheduleTitleSave() {
       const allowCollabSave =
-        this.currentPage?.setupStatus === 'PENDING' || this.currentPage?.kind === 'DATABASE';
+        this.currentPage?.setupStatus === 'PENDING' || this.currentPage?.kind === 'DATABASE' || this.currentPage?.kind === 'DASHBOARD';
       if (this.collabActive && !allowCollabSave) return;
       if (!this.hasApi) return;
       if (this.pendingTitleSave) {
@@ -1393,7 +1402,10 @@ export const useWorkspaceStore = defineStore('workspace', {
         return;
       }
       const scope = pageKind === 'DATABASE' ? 'db' : null;
-      const docName = scope ? `ws:${workspaceId}:${scope}:${pageId}` : `ws:${workspaceId}:${pageId}`;
+      // A dashboard has no live document of its own (its tiles' databases have theirs, with this
+      // workspace's token): no name, so the page isn't taken for a live one (collabActive)
+      const docName =
+        pageKind === 'DASHBOARD' ? null : scope ? `ws:${workspaceId}:${scope}:${pageId}` : `ws:${workspaceId}:${pageId}`;
       const tokenEntry = collabTokenFor(this.activeUser, workspaceId);
       this.collabWorkspaceId = workspaceId;
       this.collabDocName = docName;

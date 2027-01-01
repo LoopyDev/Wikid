@@ -338,7 +338,7 @@ export default defineComponent({
                         props.openInMoveWorkspace
                           ? h('button', { type: 'button', class: 'context-menu__item', onClick: (e) => { e.stopPropagation(); props.openInMoveWorkspace(page); props.toggleMenu(null); } }, 'Move to workspace…')
                           : null,
-                        props.convertToWiki && page.kind !== 'DATABASE' && !page.isHidden && page.wikiHomeId !== page.id
+                        props.convertToWiki && page.kind !== 'DATABASE' && page.kind !== 'DASHBOARD' && !page.isHidden && page.wikiHomeId !== page.id
                           ? h('button', { type: 'button', class: 'context-menu__item', onClick: (e) => { e.stopPropagation(); props.convertToWiki(page); } }, 'Turn into wiki')
                           : null,
                         h(

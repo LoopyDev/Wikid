@@ -17,6 +17,7 @@ import PageProperties from './components/PageProperties.vue';
 import DatabaseFormPage from './components/DatabaseFormPage.vue';
 import AiSidePanel from './components/AiSidePanel.vue';
 import SecondaryPane from './components/SecondaryPane.vue';
+import DashboardPage from './components/DashboardPage.vue';
 import SettingsPopup from './components/SettingsPopup.vue';
 import ComplianceSetupModal from './components/ComplianceSetupModal.vue';
 import ExportModal from './components/ExportModal.vue';
@@ -131,7 +132,10 @@ const isSysadminView = computed(() => typeof activeView.value === 'string' && ac
 const isFormView = computed(() => activeView.value === 'form');
 const isSetupPage = computed(() => workspace.currentPage?.setupStatus === 'PENDING');
 const isDatabasePage = computed(() => !isFormView.value && workspace.currentPage?.kind === 'DATABASE');
-const isDocPage = computed(() => !!workspace.currentPage && !isSysadminView.value && !isDatabasePage.value && !isFormView.value);
+const isDashboardPage = computed(() => !isFormView.value && workspace.currentPage?.kind === 'DASHBOARD');
+const isDocPage = computed(
+  () => !!workspace.currentPage && !isSysadminView.value && !isDatabasePage.value && !isDashboardPage.value && !isFormView.value
+);
 const isWikiHome = computed(() => {
   const page = workspace.currentPage;
   return !!page && !!page.wikiHomeId && page.wikiHomeId === page.id;
@@ -169,7 +173,7 @@ const wikiDatabaseCollab = computed(() => {
   return { docName: `ws:${workspaceId}:db:${pageId}`, token: workspace.collabToken, url: workspace.collabUrl };
 });
 const isDocLayout = computed(() => isDocPage.value && showWikiHomeDoc.value);
-const useCollabStatus = computed(() => workspace.collabActive && !isDatabasePage.value && showWikiHomeDoc.value);
+const useCollabStatus = computed(() => workspace.collabActive && !isDatabasePage.value && !isDashboardPage.value && showWikiHomeDoc.value);
 const showNotConnected = computed(() => !!activeUser.value && !workspace.hasApi && !loadingPages.value);
 const editorCollab = computed(() => {
   if (!workspace.collabDocName || !workspace.collabToken) return null;
@@ -1574,6 +1578,8 @@ const chooseSetupKind = async (kind, options = {}) => {
     const payload = {
       kind,
       setupStatus: 'COMPLETE',
+      // (Typed so far into the live document, which a database or dashboard doesn't keep)
+      title: pageTitle.value || '',
     };
     if (typeof options.complianceMode === 'boolean') {
       payload.complianceMode = options.complianceMode;
@@ -2865,8 +2871,14 @@ if (typeof window !== 'undefined') {
               class="page-body"
               :class="{ 'page-body--doc': isDocLayout, 'page-body--full': isFullWidthPage && isDocLayout }"
             >
+              <DashboardPage
+                v-if="isDashboardPage && activePageId"
+                :key="activePageId"
+                :page="workspace.currentPage"
+                :readonly="!canEditPage"
+              />
               <DatabaseTable
-                v-if="isDatabasePage && activePageId"
+                v-else-if="isDatabasePage && activePageId"
                 :page-id="activePageId"
                 :readonly="!canEditPage"
                 @collabready="handleCollabReady"
@@ -2952,6 +2964,15 @@ if (typeof window !== 'undefined') {
                       >
                         <div class="create-page__card-title">Database</div>
                         <div class="create-page__card-desc">Structured tables with fields, rows, and filters.</div>
+                      </button>
+                      <button
+                        class="create-page__card"
+                        type="button"
+                        :disabled="setupSaving || !canEditPage"
+                        @click="chooseSetupKind('DASHBOARD')"
+                      >
+                        <div class="create-page__card-title">Dashboard</div>
+                        <div class="create-page__card-desc">Tiles showing your databases at a glance, live.</div>
                       </button>
                       <button
                         v-if="workspace.complianceAvailable"

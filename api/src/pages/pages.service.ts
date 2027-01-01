@@ -12,6 +12,7 @@ import { WikiService } from './wiki.service';
 import { PageContentService } from './page-content.service';
 import { SettingsService } from '../settings/settings.service';
 import { DatabaseCopyService } from './database-copy.service';
+import { normalizeDashboardLayout, remapDashboardDatabases } from './dashboard-layout.util';
 import { MAX_LISTED_IDS, POSITION_INCREMENT, canEdit, normalizePageTitle, canReadOthersPrivatePages } from './pages.shared';
 
 // Pages: listing, reading, editing, edit locks, visibility, moving, reordering, setup,
@@ -113,7 +114,8 @@ export class PagesService {
         ...(ids ? { id: { in: ids } } : {}),
         ...visibilityFilter,
       },
-      omit: { content: true },
+      // (Nor a dashboard's layout: only the open page needs it, and getPage has it)
+      omit: { content: true, dashboard: true },
       orderBy: [{ position: 'asc' }, { createdAt: 'asc' }],
     });
     const databasePageIds = pages.filter((page) => page.kind === PageKind.DATABASE).map((page) => page.id);
@@ -140,6 +142,21 @@ export class PagesService {
       lockedBy: lock.userId,
       lockedByName: lock.userName,
     };
+  }
+
+  /** Saves a dashboard page's layout (the last save wins; see dashboard-layout.util.ts). */
+  async updateDashboard(id: string, layout: unknown, user?: { userId?: string; userName?: string }) {
+    const { page } = await this.access.requirePageAccess(id, user, { requireWrite: true });
+    if (page.kind !== PageKind.DASHBOARD) throw new BadRequestException('Only a dashboard page has a layout');
+    const dashboard = normalizeDashboardLayout(layout);
+    const updated = await this.prisma.page.update({
+      where: { id },
+      data: { dashboard: dashboard as unknown as Prisma.InputJsonValue },
+      select: { id: true, dashboard: true, updatedAt: true },
+    });
+    // Others with it open reload it
+    this.collabSync.announcePagesChanged(page.workspaceId, [id]);
+    return updated;
   }
 
   async updatePageContent(id: string, content: Prisma.InputJsonValue, user?: { userId?: string; userName?: string }) {
@@ -400,6 +417,8 @@ export class PagesService {
     icon?: string | null;
     content?: unknown;
     fullWidth?: boolean;
+    // A dashboard's layout (checked); a dashboard without one starts empty
+    dashboard?: unknown;
   }) {
     if (!body.workspaceId) {
       throw new BadRequestException('workspaceId is required');
@@ -420,6 +439,7 @@ export class PagesService {
     const parentId = body.parentId ?? null;
     const position = await this.nextPosition(workspace.id, parentId);
     const kind: PageKind = body.kind && Object.values(PageKind).includes(body.kind) ? body.kind : PageKind.DOC;
+    const dashboard = kind === PageKind.DASHBOARD ? normalizeDashboardLayout(body.dashboard ?? { tiles: [] }) : undefined;
     let visibility: PageVisibility = body.visibility && Object.values(PageVisibility).includes(body.visibility) ? body.visibility : PageVisibility.PUBLIC;
     const setupStatus: PageSetupStatus =
       body.setupStatus && Object.values(PageSetupStatus).includes(body.setupStatus) ? body.setupStatus : PageSetupStatus.COMPLETE;
@@ -445,6 +465,7 @@ export class PagesService {
         icon: body.icon ?? null,
         isTemplate: body.isTemplate === true,
         fullWidth: body.fullWidth === true,
+        ...(dashboard ? { dashboard: dashboard as unknown as Prisma.InputJsonValue } : {}),
         parentId,
         position,
         kind,
@@ -503,6 +524,9 @@ export class PagesService {
     payload: {
       kind?: PageKind;
       setupStatus?: PageSetupStatus;
+      // The title as typed: while setup was pending it went into the page's live document, which a
+      // database or dashboard doesn't keep, so it comes with the choice
+      title?: string;
       complianceMode?: boolean;
       database?: {
         fields?: Array<{ name?: string; type?: DatabaseFieldType; options?: Prisma.JsonValue; position?: number | string }>;
@@ -539,6 +563,9 @@ export class PagesService {
     if (nextStatus) {
       updateData.setupStatus = nextStatus;
     }
+    if (typeof payload.title === 'string' && page.setupStatus === PageSetupStatus.PENDING) {
+      updateData.title = normalizePageTitle(payload.title);
+    }
     if (nextKind) {
       updateData.kind = nextKind;
     }
@@ -561,7 +588,8 @@ export class PagesService {
             data: { complianceMode: nextComplianceMode },
           });
         }
-      } else if (page.kind === PageKind.DATABASE && nextKind === PageKind.DOC) {
+      } else if (page.kind === PageKind.DATABASE) {
+        // Leaving a database (for a page or a dashboard): its table goes
         const database = await this.prisma.database.findUnique({ where: { pageId: page.id }, select: { id: true } });
         if (database) {
           await this.prisma.$transaction((tx) => deleteDatabasesWithContents(tx, [database.id]));
@@ -571,6 +599,8 @@ export class PagesService {
 
     const completing = nextStatus === PageSetupStatus.COMPLETE && page.setupStatus !== PageSetupStatus.COMPLETE;
     const finalKind = nextKind || page.kind;
+    // A page made a dashboard starts with no tiles
+    if (nextKind === PageKind.DASHBOARD && page.kind !== PageKind.DASHBOARD) updateData.dashboard = { tiles: [] };
     if (completing && finalKind === PageKind.DATABASE) {
       const existing = await this.prisma.database.findUnique({ where: { pageId: page.id }, select: { id: true } });
       if (!existing) {
@@ -659,6 +689,7 @@ export class PagesService {
         icon: source.icon,
         content,
         fullWidth: source.fullWidth,
+        ...(source.kind === PageKind.DASHBOARD ? { dashboard: source.dashboard ?? undefined } : {}),
         ...(sourceDatabase
           ? {
               complianceMode: sourceDatabase.complianceMode,
@@ -687,6 +718,13 @@ export class PagesService {
           copies.set(rowPage.sourceId, rowPage.copyId);
           for (const subpage of await subpagesOf(rowPage.sourceId)) await copyTree(subpage, rowPage.copyId);
         }
+      }
+      // A dashboard copied with databases shows their copies, not the originals
+      const dashboards = await this.prisma.page.findMany({ where: { id: { in: made }, kind: PageKind.DASHBOARD }, select: { id: true, dashboard: true } });
+      for (const copied of dashboards) {
+        if (!copied.dashboard) continue;
+        const layout = remapDashboardDatabases(normalizeDashboardLayout(copied.dashboard), copies);
+        await this.prisma.page.update({ where: { id: copied.id }, data: { dashboard: layout as unknown as Prisma.InputJsonValue } });
       }
     } catch (err) {
       // Not half a copy: what was made goes again

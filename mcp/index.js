@@ -111,7 +111,7 @@ function pageTree(pages) {
     const list = pages.filter((p) => parentOf(p) === parentId).sort((a, b) => Number(a.position) - Number(b.position));
     for (const page of list) {
       const icon = page.icon && !String(page.icon).startsWith('icon:') ? `${page.icon} ` : '';
-      const kind = page.kind === 'DATABASE' ? ' · database' : '';
+      const kind = page.kind === 'DATABASE' ? ' · database' : page.kind === 'DASHBOARD' ? ' · dashboard' : '';
       lines.push(`${'  '.repeat(depth)}- ${icon}${page.title || 'Untitled'} (${page.id})${kind}`);
       walk(page.id, depth + 1);
     }

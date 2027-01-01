@@ -159,6 +159,17 @@ export class PagesController {
     return { type: 'doc', content: await this.pageContent.readContent(id, { userId, userName }) };
   }
 
+  // A dashboard page's layout: { tiles: [...] }, all of it each time
+  @Put('pages/:id/dashboard')
+  updateDashboard(
+    @Param('id') id: string,
+    @Body('layout') layout: unknown,
+    @CurrentUserId() userId?: string,
+    @CurrentUserName() userName?: string,
+  ) {
+    return this.pages.updateDashboard(id, layout, { userId, userName });
+  }
+
   @Put('pages/:id/content')
   updatePageContent(
     @Param('id') id: string,
@@ -297,13 +308,14 @@ export class PagesController {
     @Body('setupStatus') setupStatus: any,
     @Body('complianceMode') complianceMode: any,
     @Body('database') database: any,
+    @Body('title') title: any,
     @CurrentUserId() userId?: string,
     @CurrentUserName() userName?: string,
   ) {
     const nextCompliance = typeof complianceMode === 'boolean' ? complianceMode : undefined;
     return this.pages.updatePageSetup(
       id,
-      { kind, setupStatus, complianceMode: nextCompliance, database },
+      { kind, setupStatus, complianceMode: nextCompliance, database, title: typeof title === 'string' ? title : undefined },
       { userId, userName }
     );
   }
